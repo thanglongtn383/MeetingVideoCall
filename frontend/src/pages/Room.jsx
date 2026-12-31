@@ -134,9 +134,18 @@ function RoomLayout({ meeting, isHost }) {
   }
 
   const showSide = panels.chat || panels.people;
+  const insecure = !window.isSecureContext;
 
   return (
     <div className="room-layout">
+      {insecure && (
+        <div className="warning-banner">
+          <strong>Không thể dùng camera và micro.</strong> Trang đang mở bằng địa chỉ http không an toàn ({window.location.origin}).
+          Trên máy này, mở <code>chrome://flags/#unsafely-treat-insecure-origin-as-secure</code> (Edge: <code>edge://flags/#unsafely-treat-insecure-origin-as-secure</code>),
+          điền <code>{window.location.origin}</code>, chọn Enabled, rồi đóng hẳn và mở lại trình duyệt.
+          Hoặc mở trang bằng localhost trên máy chạy server.
+        </div>
+      )}
       <div className="room-toolbar">
         <strong>{meeting.title}</strong>
         <span className="muted">Mã: {meeting.code}</span>

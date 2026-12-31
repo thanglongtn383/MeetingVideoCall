@@ -114,7 +114,12 @@ Có hai cách:
 2. Điền `http://192.168.1.10:5173` vào ô, chọn **Enabled**.
 3. Khởi động lại trình duyệt.
 
-Cách này phải làm trên từng máy khách.
+Cách này phải làm trên từng máy khách. Điền đúng địa chỉ đang dùng trên thanh địa chỉ, kể cả cổng `:5173`. Khi vào phòng họp, nếu trang chưa đúng cấu hình, giao diện sẽ hiện cảnh báo kèm địa chỉ cần điền.
+
+**Nếu vẫn không có video hoặc người khác không thấy hình:** kiểm tra theo thứ tự sau.
+- Lệnh LiveKit dùng đúng IP tĩnh của máy chạy server (`--node-ip`), và IP đó không đổi.
+- Đã chạy hai lệnh `netsh` ở Phần 2. Nếu thiếu cổng UDP `50000-50100`, kết nối vẫn có nhưng video và âm thanh không truyền được.
+- Từ máy khách chạy `ping 192.168.1.10` (thay bằng IP server) để chắc hai máy thấy nhau.
 
 **Cách 2 (chính thức, cho nhiều máy):** tạo chứng chỉ TLS nội bộ và bật HTTPS cho Vite. Cần chuẩn bị trước bằng `npm install -D @vitejs/plugin-basic-ssl` ở máy có Internet, rồi chép sang. Mình có thể hướng dẫn chi tiết nếu bạn cần.
 
