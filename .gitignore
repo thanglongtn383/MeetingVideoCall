@@ -9,3 +9,4 @@ backend/storage/maps/*.mbtiles
 .DS_Store
 uploads/
 data/
+livekit/
