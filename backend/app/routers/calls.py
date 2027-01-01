@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -22,11 +24,11 @@ def start_call(
     if friend_id == me.id or not are_friends(db, me.id, friend_id):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Chỉ có thể gọi bạn bè")
     friend = db.get(User, friend_id)
-    if friend is None or not friend.is_active:
+    if friend is None or not friend.is_active or friend.approval_status != "approved":
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Không tìm thấy người dùng")
 
     meeting = Meeting(
-        code=new_code(),
+        code=new_code(db),
         title=f"Cuộc gọi từ {me.display_name}",
         host_id=me.id,
         is_direct=True,
@@ -60,6 +62,7 @@ def decline_call(
     if invited is None:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Bạn không nhận được cuộc gọi này")
     meeting.is_active = False
+    meeting.ended_at = datetime.now(timezone.utc)
     db.commit()
     background.add_task(
         hub.send_to_user,

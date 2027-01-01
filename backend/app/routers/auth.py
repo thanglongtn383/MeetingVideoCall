@@ -1,36 +1,95 @@
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.config import settings
 from app.database import get_db
 from app.deps import get_current_user
-from app.models import User
+from app.models import LoginLog, OrgUnit, User
+from app.org import all_units
 from app.ratelimit import login_limiter
-from app.schemas import AuthOptionsOut, ChangePasswordIn, LoginIn, RegisterIn, TokenOut, UserMeOut
+from app.realtime import hub
+from app.schemas import (
+    AuthOptionsOut,
+    ChangePasswordIn,
+    LoginIn,
+    PublicUnitOut,
+    RegisterIn,
+    RegisterOut,
+    TokenOut,
+    UserMeOut,
+)
 from app.security import create_access_token, hash_password, verify_password
+from app.serializers import me_out
+from app.settings_service import get_settings
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
 def _token_response(user: User) -> TokenOut:
-    return TokenOut(access_token=create_access_token(user.id), user=UserMeOut.model_validate(user))
+    return TokenOut(access_token=create_access_token(user.id), user=me_out(user))
+
+
+def _client_info(request: Request) -> tuple[str | None, str]:
+    ip = request.client.host if request.client else None
+    user_agent = (request.headers.get("user-agent") or "")[:300]
+    return ip, user_agent
+
+
+def _log_login(db: Session, username: str, user_id: int | None, success: bool, reason: str | None, request: Request) -> None:
+    ip, user_agent = _client_info(request)
+    db.add(
+        LoginLog(
+            username=username[:50],
+            user_id=user_id,
+            success=success,
+            reason=reason,
+            ip_address=ip,
+            user_agent=user_agent,
+        )
+    )
+    db.commit()
 
 
 @router.get("/options", response_model=AuthOptionsOut)
-def auth_options():
-    return AuthOptionsOut(allow_self_register=settings.allow_self_register)
+def auth_options(db: Session = Depends(get_db)):
+    current = get_settings(db)
+    return AuthOptionsOut(
+        allow_self_register=current["allow_self_register"],
+        require_registration_approval=current["require_registration_approval"],
+        company_name=current["company_name"],
+        recording_enabled=current["recording_enabled"],
+    )
 
 
-@router.post("/register", response_model=TokenOut, status_code=status.HTTP_201_CREATED)
-def register(payload: RegisterIn, db: Session = Depends(get_db)):
-    if not settings.allow_self_register:
+@router.get("/units", response_model=list[PublicUnitOut])
+def public_units(db: Session = Depends(get_db)):
+    units = sorted(all_units(db).values(), key=lambda u: u.name.lower())
+    return [PublicUnitOut(id=u.id, name=u.name, kind=u.kind, parent_id=u.parent_id) for u in units]
+
+
+@router.post("/register", response_model=RegisterOut, status_code=status.HTTP_201_CREATED)
+def register(
+    payload: RegisterIn,
+    request: Request,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    current = get_settings(db)
+    if not current["allow_self_register"]:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Đăng ký tài khoản đã bị tắt. Vui lòng liên hệ quản trị viên.")
+    unit = db.get(OrgUnit, payload.unit_id)
+    if unit is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Phòng ban không hợp lệ")
+
+    needs_approval = current["require_registration_approval"]
     user = User(
         username=payload.username.lower(),
         display_name=payload.display_name.strip(),
         password_hash=hash_password(payload.password),
+        phone=payload.phone,
+        unit_id=unit.id,
+        approval_status="pending" if needs_approval else "approved",
     )
     db.add(user)
     try:
@@ -39,24 +98,69 @@ def register(payload: RegisterIn, db: Session = Depends(get_db)):
         db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, "Tên đăng nhập đã tồn tại")
     db.refresh(user)
-    return _token_response(user)
+
+    if needs_approval:
+        admin_ids = db.scalars(select(User.id).where(User.is_admin == True, User.is_active == True)).all()
+        for admin_id in admin_ids:
+            background.add_task(
+                hub.send_to_user,
+                admin_id,
+                {"type": "registration_pending", "data": {"username": user.username, "display_name": user.display_name}},
+            )
+        return RegisterOut(
+            status="pending",
+            message="Đăng ký thành công. Tài khoản sẽ được kích hoạt sau khi quản trị viên phê duyệt.",
+        )
+    token = _token_response(user)
+    return RegisterOut(
+        status="active",
+        message="Đăng ký thành công.",
+        access_token=token.access_token,
+        user=token.user,
+    )
 
 
 @router.post("/login", response_model=TokenOut)
-def login(payload: LoginIn, db: Session = Depends(get_db)):
+def login(payload: LoginIn, request: Request, db: Session = Depends(get_db)):
     key = payload.username.strip().lower()
-    login_limiter.ensure_allowed(key)
+    current = get_settings(db)
+    max_failures = current["login_max_failures"]
+    window = current["login_lock_minutes"] * 60
+
+    retry = login_limiter.retry_after(key, max_failures, window)
+    if retry is not None:
+        _log_login(db, key, None, False, "Bị khóa tạm thời do đăng nhập sai nhiều lần", request)
+        minutes = max(1, -(-retry // 60))
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            f"Đăng nhập sai quá nhiều lần. Thử lại sau khoảng {minutes} phút.",
+        )
+
     user = db.scalar(select(User).where(User.username == key))
-    if user is None or not user.is_active or not verify_password(payload.password, user.password_hash):
+    if user is None or not verify_password(payload.password, user.password_hash):
         login_limiter.record_failure(key)
+        _log_login(db, key, user.id if user else None, False, "Sai tên đăng nhập hoặc mật khẩu", request)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sai tên đăng nhập hoặc mật khẩu")
+
+    if user.approval_status == "rejected":
+        _log_login(db, key, user.id, False, "Đăng ký đã bị từ chối", request)
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Đăng ký tài khoản này đã bị từ chối")
+    if user.approval_status == "pending":
+        _log_login(db, key, user.id, False, "Tài khoản chưa được phê duyệt", request)
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Tài khoản đang chờ quản trị viên phê duyệt")
+    if not user.is_active:
+        login_limiter.record_failure(key)
+        _log_login(db, key, user.id, False, "Tài khoản đã bị khóa", request)
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sai tên đăng nhập hoặc mật khẩu")
+
     login_limiter.reset(key)
+    _log_login(db, key, user.id, True, None, request)
     return _token_response(user)
 
 
 @router.get("/me", response_model=UserMeOut)
 def me(user: User = Depends(get_current_user)):
-    return UserMeOut.model_validate(user)
+    return me_out(user)
 
 
 @router.post("/change-password", status_code=status.HTTP_204_NO_CONTENT)

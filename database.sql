@@ -5,6 +5,18 @@ GO
 USE [MeetingDB];
 GO
 
+IF OBJECT_ID(N'dbo.org_units', N'U') IS NULL
+CREATE TABLE dbo.org_units (
+    id INT IDENTITY(1,1) NOT NULL,
+    name NVARCHAR(150) NOT NULL,
+    kind VARCHAR(10) NOT NULL CONSTRAINT df_org_units_kind DEFAULT ('dept'),
+    parent_id INT NULL,
+    created_at DATETIMEOFFSET NOT NULL CONSTRAINT df_org_units_created_at DEFAULT (SYSDATETIMEOFFSET()),
+    CONSTRAINT pk_org_units PRIMARY KEY (id),
+    CONSTRAINT fk_org_units_parent FOREIGN KEY (parent_id) REFERENCES dbo.org_units (id)
+);
+GO
+
 IF OBJECT_ID(N'dbo.users', N'U') IS NULL
 CREATE TABLE dbo.users (
     id INT IDENTITY(1,1) NOT NULL,
@@ -21,6 +33,45 @@ GO
 
 IF COL_LENGTH(N'dbo.users', N'is_admin') IS NULL
     ALTER TABLE dbo.users ADD is_admin BIT NOT NULL CONSTRAINT df_users_is_admin DEFAULT (0);
+GO
+
+IF COL_LENGTH(N'dbo.users', N'phone') IS NULL
+    ALTER TABLE dbo.users ADD phone VARCHAR(20) NULL;
+GO
+
+IF COL_LENGTH(N'dbo.users', N'unit_id') IS NULL
+    ALTER TABLE dbo.users ADD unit_id INT NULL CONSTRAINT fk_users_unit FOREIGN KEY REFERENCES dbo.org_units (id);
+GO
+
+IF COL_LENGTH(N'dbo.users', N'is_unit_head') IS NULL
+    ALTER TABLE dbo.users ADD is_unit_head BIT NOT NULL CONSTRAINT df_users_is_unit_head DEFAULT (0);
+GO
+
+IF COL_LENGTH(N'dbo.users', N'approval_status') IS NULL
+    ALTER TABLE dbo.users ADD approval_status VARCHAR(20) NOT NULL CONSTRAINT df_users_approval_status DEFAULT ('approved');
+GO
+
+IF OBJECT_ID(N'dbo.system_settings', N'U') IS NULL
+CREATE TABLE dbo.system_settings (
+    [key] VARCHAR(100) NOT NULL,
+    value NVARCHAR(1000) NOT NULL,
+    CONSTRAINT pk_system_settings PRIMARY KEY ([key])
+);
+GO
+
+IF OBJECT_ID(N'dbo.login_logs', N'U') IS NULL
+CREATE TABLE dbo.login_logs (
+    id INT IDENTITY(1,1) NOT NULL,
+    user_id INT NULL,
+    username VARCHAR(50) NOT NULL,
+    success BIT NOT NULL,
+    reason NVARCHAR(200) NULL,
+    ip_address VARCHAR(64) NULL,
+    user_agent NVARCHAR(300) NULL,
+    created_at DATETIMEOFFSET NOT NULL CONSTRAINT df_login_logs_created_at DEFAULT (SYSDATETIMEOFFSET()),
+    CONSTRAINT pk_login_logs PRIMARY KEY (id),
+    CONSTRAINT fk_login_logs_user FOREIGN KEY (user_id) REFERENCES dbo.users (id)
+);
 GO
 
 IF OBJECT_ID(N'dbo.friendships', N'U') IS NULL
@@ -53,6 +104,10 @@ CREATE TABLE dbo.meetings (
 );
 GO
 
+IF COL_LENGTH(N'dbo.meetings', N'ended_at') IS NULL
+    ALTER TABLE dbo.meetings ADD ended_at DATETIMEOFFSET NULL;
+GO
+
 IF OBJECT_ID(N'dbo.meeting_invites', N'U') IS NULL
 CREATE TABLE dbo.meeting_invites (
     id INT IDENTITY(1,1) NOT NULL,
@@ -66,19 +121,81 @@ CREATE TABLE dbo.meeting_invites (
 );
 GO
 
+IF OBJECT_ID(N'dbo.meeting_participants', N'U') IS NULL
+CREATE TABLE dbo.meeting_participants (
+    id INT IDENTITY(1,1) NOT NULL,
+    meeting_id INT NOT NULL,
+    user_id INT NOT NULL,
+    joined_at DATETIMEOFFSET NOT NULL CONSTRAINT df_meeting_participants_joined_at DEFAULT (SYSDATETIMEOFFSET()),
+    left_at DATETIMEOFFSET NULL,
+    CONSTRAINT pk_meeting_participants PRIMARY KEY (id),
+    CONSTRAINT fk_meeting_participants_meeting FOREIGN KEY (meeting_id) REFERENCES dbo.meetings (id) ON DELETE CASCADE,
+    CONSTRAINT fk_meeting_participants_user FOREIGN KEY (user_id) REFERENCES dbo.users (id)
+);
+GO
+
+IF OBJECT_ID(N'dbo.join_requests', N'U') IS NULL
+CREATE TABLE dbo.join_requests (
+    id INT IDENTITY(1,1) NOT NULL,
+    meeting_id INT NOT NULL,
+    requester_id INT NOT NULL,
+    status VARCHAR(20) NOT NULL CONSTRAINT df_join_requests_status DEFAULT ('pending'),
+    decided_by_id INT NULL,
+    created_at DATETIMEOFFSET NOT NULL CONSTRAINT df_join_requests_created_at DEFAULT (SYSDATETIMEOFFSET()),
+    decided_at DATETIMEOFFSET NULL,
+    CONSTRAINT pk_join_requests PRIMARY KEY (id),
+    CONSTRAINT fk_join_requests_meeting FOREIGN KEY (meeting_id) REFERENCES dbo.meetings (id) ON DELETE CASCADE,
+    CONSTRAINT fk_join_requests_requester FOREIGN KEY (requester_id) REFERENCES dbo.users (id),
+    CONSTRAINT fk_join_requests_decided_by FOREIGN KEY (decided_by_id) REFERENCES dbo.users (id)
+);
+GO
+
 IF OBJECT_ID(N'dbo.recordings', N'U') IS NULL
 CREATE TABLE dbo.recordings (
     id INT IDENTITY(1,1) NOT NULL,
     meeting_id INT NOT NULL,
-    egress_id VARCHAR(100) NOT NULL,
+    title NVARCHAR(200) NOT NULL,
     file_name VARCHAR(255) NOT NULL,
     status VARCHAR(20) NOT NULL CONSTRAINT df_recordings_status DEFAULT ('recording'),
     started_by INT NOT NULL,
-    created_at DATETIMEOFFSET NOT NULL CONSTRAINT df_recordings_created_at DEFAULT (SYSDATETIMEOFFSET()),
+    started_at DATETIMEOFFSET NOT NULL CONSTRAINT df_recordings_started_at DEFAULT (SYSDATETIMEOFFSET()),
+    ended_at DATETIMEOFFSET NULL,
+    size_bytes BIGINT NOT NULL CONSTRAINT df_recordings_size_bytes DEFAULT (0),
+    duration_seconds INT NOT NULL CONSTRAINT df_recordings_duration_seconds DEFAULT (0),
     CONSTRAINT pk_recordings PRIMARY KEY (id),
     CONSTRAINT fk_recordings_meeting FOREIGN KEY (meeting_id) REFERENCES dbo.meetings (id) ON DELETE CASCADE,
     CONSTRAINT fk_recordings_started_by FOREIGN KEY (started_by) REFERENCES dbo.users (id)
 );
+GO
+
+IF COL_LENGTH(N'dbo.recordings', N'title') IS NULL
+    ALTER TABLE dbo.recordings ADD title NVARCHAR(200) NOT NULL CONSTRAINT df_recordings_title DEFAULT ('');
+GO
+
+UPDATE r SET r.title = m.title
+FROM dbo.recordings r
+JOIN dbo.meetings m ON m.id = r.meeting_id
+WHERE r.title = '';
+GO
+
+IF COL_LENGTH(N'dbo.recordings', N'started_at') IS NULL
+    ALTER TABLE dbo.recordings ADD started_at DATETIMEOFFSET NOT NULL CONSTRAINT df_recordings_started_at DEFAULT (SYSDATETIMEOFFSET());
+GO
+
+IF COL_LENGTH(N'dbo.recordings', N'ended_at') IS NULL
+    ALTER TABLE dbo.recordings ADD ended_at DATETIMEOFFSET NULL;
+GO
+
+IF COL_LENGTH(N'dbo.recordings', N'size_bytes') IS NULL
+    ALTER TABLE dbo.recordings ADD size_bytes BIGINT NOT NULL CONSTRAINT df_recordings_size_bytes DEFAULT (0);
+GO
+
+IF COL_LENGTH(N'dbo.recordings', N'duration_seconds') IS NULL
+    ALTER TABLE dbo.recordings ADD duration_seconds INT NOT NULL CONSTRAINT df_recordings_duration_seconds DEFAULT (0);
+GO
+
+IF COL_LENGTH(N'dbo.recordings', N'egress_id') IS NOT NULL
+    ALTER TABLE dbo.recordings DROP COLUMN egress_id;
 GO
 
 IF OBJECT_ID(N'dbo.chat_messages', N'U') IS NULL
@@ -93,6 +210,26 @@ CREATE TABLE dbo.chat_messages (
     CONSTRAINT fk_chat_messages_meeting FOREIGN KEY (meeting_id) REFERENCES dbo.meetings (id) ON DELETE CASCADE,
     CONSTRAINT fk_chat_messages_sender FOREIGN KEY (sender_id) REFERENCES dbo.users (id)
 );
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_org_units_parent_id' AND object_id = OBJECT_ID(N'dbo.org_units'))
+    CREATE INDEX ix_org_units_parent_id ON dbo.org_units (parent_id);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_users_unit_id' AND object_id = OBJECT_ID(N'dbo.users'))
+    CREATE INDEX ix_users_unit_id ON dbo.users (unit_id);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_login_logs_user_id' AND object_id = OBJECT_ID(N'dbo.login_logs'))
+    CREATE INDEX ix_login_logs_user_id ON dbo.login_logs (user_id);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_login_logs_username' AND object_id = OBJECT_ID(N'dbo.login_logs'))
+    CREATE INDEX ix_login_logs_username ON dbo.login_logs (username);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_login_logs_created_at' AND object_id = OBJECT_ID(N'dbo.login_logs'))
+    CREATE INDEX ix_login_logs_created_at ON dbo.login_logs (created_at);
 GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_friendships_requester_id' AND object_id = OBJECT_ID(N'dbo.friendships'))
@@ -113,6 +250,22 @@ GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_meeting_invites_user_id' AND object_id = OBJECT_ID(N'dbo.meeting_invites'))
     CREATE INDEX ix_meeting_invites_user_id ON dbo.meeting_invites (user_id);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_meeting_participants_meeting_id' AND object_id = OBJECT_ID(N'dbo.meeting_participants'))
+    CREATE INDEX ix_meeting_participants_meeting_id ON dbo.meeting_participants (meeting_id);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_meeting_participants_user_id' AND object_id = OBJECT_ID(N'dbo.meeting_participants'))
+    CREATE INDEX ix_meeting_participants_user_id ON dbo.meeting_participants (user_id);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_join_requests_meeting_id' AND object_id = OBJECT_ID(N'dbo.join_requests'))
+    CREATE INDEX ix_join_requests_meeting_id ON dbo.join_requests (meeting_id);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_join_requests_requester_id' AND object_id = OBJECT_ID(N'dbo.join_requests'))
+    CREATE INDEX ix_join_requests_requester_id ON dbo.join_requests (requester_id);
 GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_recordings_meeting_id' AND object_id = OBJECT_ID(N'dbo.recordings'))

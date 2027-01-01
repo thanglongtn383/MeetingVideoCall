@@ -44,6 +44,9 @@ export default function Account() {
         <h1>Tài khoản</h1>
         <p className="muted">Tên đăng nhập: <strong>{user?.username}</strong></p>
         <p className="muted">Tên hiển thị: <strong>{user?.display_name}</strong></p>
+        <p className="muted">Số điện thoại: <strong>{user?.phone || "—"}</strong></p>
+        <p className="muted">Phòng ban / cơ quan: <strong>{user?.unit?.name || "—"}</strong></p>
+        {user?.is_unit_head && <p className="muted">Vai trò: <strong>Trưởng phòng</strong></p>}
       </div>
 
       <form className="card stack" onSubmit={submit}>

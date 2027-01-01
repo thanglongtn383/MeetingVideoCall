@@ -1,26 +1,34 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth.jsx";
 import { api } from "../lib/api.js";
+import { unitOptions } from "../lib/org.js";
 
 export default function AuthPage({ mode }) {
   const isRegister = mode === "register";
   const { user, login, register } = useAuth();
   const navigate = useNavigate();
-  const [form, setForm] = useState({ username: "", display_name: "", password: "" });
+  const [form, setForm] = useState({ username: "", display_name: "", phone: "", unit_id: "", password: "" });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [allowRegister, setAllowRegister] = useState(true);
+  const [options, setOptions] = useState({ allow_self_register: true, company_name: "MeetHub" });
+  const [units, setUnits] = useState([]);
+  const [pendingMessage, setPendingMessage] = useState("");
 
   useEffect(() => {
     api("/auth/options")
-      .then((options) => setAllowRegister(options.allow_self_register))
+      .then(setOptions)
+      .catch(() => {});
+    api("/auth/units")
+      .then(setUnits)
       .catch(() => {});
   }, []);
 
+  const choices = useMemo(() => unitOptions(units), [units]);
+
   if (user) return <Navigate to="/" replace />;
 
-  if (isRegister && !allowRegister) {
+  if (isRegister && !options.allow_self_register) {
     return (
       <div className="auth-page">
         <div className="card auth-card">
@@ -45,9 +53,17 @@ export default function AuthPage({ mode }) {
     setError("");
     setBusy(true);
     try {
-      if (isRegister) await register(form);
-      else await login(form.username, form.password);
-      navigate("/", { replace: true });
+      if (isRegister) {
+        const result = await register({ ...form, unit_id: Number(form.unit_id) });
+        if (result.status === "pending") {
+          setPendingMessage(result.message);
+          return;
+        }
+        navigate("/", { replace: true });
+      } else {
+        await login(form.username, form.password);
+        navigate("/", { replace: true });
+      }
     } catch (err) {
       setError(err.message);
     } finally {
@@ -55,19 +71,51 @@ export default function AuthPage({ mode }) {
     }
   }
 
+  if (pendingMessage) {
+    return (
+      <div className="auth-page">
+        <div className="card auth-card">
+          <h1>Đăng ký thành công</h1>
+          <p className="notice-inline">{pendingMessage}</p>
+          <p className="muted">
+            <Link to="/login">Về trang đăng nhập</Link>
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="auth-page">
       <form className="card auth-card" onSubmit={submit}>
-        <h1>{isRegister ? "Tạo tài khoản" : "Đăng nhập"}</h1>
+        <h1>{options.company_name}</h1>
+        <h2 className="auth-title">{isRegister ? "Tạo tài khoản" : "Đăng nhập"}</h2>
         <label>
           Tên đăng nhập
           <input name="username" value={form.username} onChange={update} required minLength={isRegister ? 3 : 1} autoComplete="username" />
         </label>
         {isRegister && (
-          <label>
-            Tên hiển thị
-            <input name="display_name" value={form.display_name} onChange={update} required maxLength={100} />
-          </label>
+          <>
+            <label>
+              Họ và tên
+              <input name="display_name" value={form.display_name} onChange={update} required maxLength={100} />
+            </label>
+            <label>
+              Số điện thoại
+              <input name="phone" inputMode="tel" value={form.phone} onChange={update} required placeholder="0901234567" />
+            </label>
+            <label>
+              Phòng ban / cơ quan
+              <select name="unit_id" value={form.unit_id} onChange={update} required>
+                <option value="">-- Chọn đơn vị --</option>
+                {choices.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
         )}
         <label>
           Mật khẩu
@@ -85,12 +133,16 @@ export default function AuthPage({ mode }) {
         <button type="submit" disabled={busy}>
           {busy ? "Đang xử lý..." : isRegister ? "Đăng ký" : "Đăng nhập"}
         </button>
-        {allowRegister && (
+        {options.allow_self_register && (
           <p className="muted">
             {isRegister ? (
-              <>Đã có tài khoản? <Link to="/login">Đăng nhập</Link></>
+              <>
+                Đã có tài khoản? <Link to="/login">Đăng nhập</Link>
+              </>
             ) : (
-              <>Chưa có tài khoản? <Link to="/register">Đăng ký</Link></>
+              <>
+                Chưa có tài khoản? <Link to="/register">Đăng ký</Link>
+              </>
             )}
           </p>
         )}

@@ -1,35 +1,32 @@
+import math
 import threading
 import time
 from collections import defaultdict
 
-from fastapi import HTTPException, status
+RETENTION_SECONDS = 86400
 
 
 class LoginLimiter:
-    def __init__(self, max_failures: int = 5, window_seconds: int = 900) -> None:
-        self.max_failures = max_failures
-        self.window_seconds = window_seconds
+    def __init__(self) -> None:
         self._failures: dict[str, list[float]] = defaultdict(list)
         self._lock = threading.Lock()
 
     def _recent(self, key: str, now: float) -> list[float]:
-        recent = [t for t in self._failures.get(key, []) if now - t < self.window_seconds]
+        recent = [t for t in self._failures.get(key, []) if now - t < RETENTION_SECONDS]
         if recent:
             self._failures[key] = recent
         else:
             self._failures.pop(key, None)
         return recent
 
-    def ensure_allowed(self, key: str) -> None:
+    def retry_after(self, key: str, max_failures: int, window_seconds: int) -> int | None:
         now = time.monotonic()
         with self._lock:
-            recent = self._recent(key, now)
-            if len(recent) >= self.max_failures:
-                minutes = int((recent[0] + self.window_seconds - now) // 60) + 1
-                raise HTTPException(
-                    status.HTTP_429_TOO_MANY_REQUESTS,
-                    f"Đăng nhập sai quá nhiều lần. Thử lại sau khoảng {minutes} phút.",
-                )
+            recent = [t for t in self._recent(key, now) if now - t < window_seconds]
+            if len(recent) < max_failures:
+                return None
+            release_at = recent[len(recent) - max_failures] + window_seconds
+            return max(1, math.ceil(release_at - now))
 
     def record_failure(self, key: str) -> None:
         now = time.monotonic()

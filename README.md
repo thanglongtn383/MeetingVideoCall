@@ -1,17 +1,42 @@
-# MeetHub: nền tảng họp trực tuyến
+# MeetHub: nền tảng họp trực tuyến nội bộ
 
-Stack: FastAPI, SQL Server, React + Vite, LiveKit (SFU) với egress để ghi hình.
+Stack: FastAPI, SQL Server, React + Vite, LiveKit (SFU). Ghi hình chạy ngay trên trình duyệt của người tổ chức nên không cần egress hay Redis.
 
 ## Tính năng
 
-- Tài khoản: đăng nhập bằng JWT, mật khẩu băm bcrypt, đổi mật khẩu, khóa đăng nhập tạm thời sau 5 lần sai.
-- Quản trị viên: tạo tài khoản, khóa/mở khóa, cấp/gỡ quyền quản trị, đặt lại mật khẩu cho người dùng.
-- Có thể tắt tự đăng ký (`ALLOW_SELF_REGISTER=false`) để chỉ quản trị viên cấp tài khoản.
-- Kết bạn: tìm người dùng theo tên đăng nhập hoặc tên hiển thị, gửi, chấp nhận, từ chối, hủy và xóa bạn.
-- Gọi trực tiếp (1-1) cho bạn bè, có thông báo cuộc gọi đến theo thời gian thực qua WebSocket.
-- Họp nhóm: tạo cuộc họp ngay hoặc lên lịch, mời bất kỳ người dùng nào, chia sẻ mã phòng.
-- Trong phòng: video, âm thanh, chia sẻ màn hình, chat có lưu lịch sử (vào lại phòng vẫn thấy tin cũ), danh sách người tham gia, ghi hình và kết thúc cuộc họp.
-- Người tổ chức có thể đưa một người tham gia ra khỏi phòng.
+### Tài khoản và đăng ký
+- Đăng nhập bằng JWT, mật khẩu băm bcrypt, đổi mật khẩu.
+- Đăng nhập sai nhiều lần sẽ bị khóa tạm thời. Số lần sai và thời gian khóa chỉnh được trong Cấu hình hệ thống. Mọi lần đăng nhập đều được ghi nhật ký.
+- Đăng ký yêu cầu họ tên, tên đăng nhập, số điện thoại và phòng ban / cơ quan. Mặc định tài khoản mới chờ quản trị viên phê duyệt.
+- Có thể tắt tự đăng ký (`ALLOW_SELF_REGISTER=false`) hoặc tắt bước phê duyệt trong Cấu hình hệ thống.
+
+### Cơ cấu tổ chức
+- Cây cơ quan và phòng ban, mỗi người thuộc một đơn vị. Có thể đánh dấu trưởng phòng.
+- Quản trị viên thêm, đổi tên, chuyển và xóa đơn vị. Không xóa được đơn vị còn đơn vị con hoặc còn thành viên.
+
+### Kết bạn
+- Chọn đơn vị trên cây để xem thành viên, lọc theo trạng thái (chưa kết bạn, đã gửi lời mời, chờ chấp nhận, bạn bè).
+- Tích chọn nhiều người để gửi lời mời cùng lúc. Kết quả hiện số lời mời đã gửi và lý do các người bị bỏ qua.
+- Gọi trực tiếp (1-1) cho bạn bè, có thông báo cuộc gọi đến theo thời gian thực.
+
+### Họp
+- Mỗi cuộc họp có mã phòng là dãy 9 chữ số.
+- Người được mời vào thẳng phòng. Người khác nhập mã phòng sẽ gửi yêu cầu vào phòng.
+- Yêu cầu được duyệt bởi người tổ chức hoặc trưởng phòng của đơn vị người tổ chức và các đơn vị cấp trên. Người duyệt nhận thông báo và có thể duyệt ngay trên giao diện.
+- Trong phòng: video, âm thanh, chia sẻ màn hình, chat có lưu lịch sử, danh sách người tham gia, đưa người ra khỏi phòng, kết thúc cuộc họp.
+
+### Ghi hình và video đã lưu
+- Người tổ chức bấm "Ghi hình" để bắt đầu. Trình duyệt gửi từng đoạn 5 giây lên máy chủ và ghép thành một file webm.
+- Mục "Video đã lưu" liệt kê các bản ghi. Người tổ chức, người được mời và quản trị viên xem được. Người bắt đầu ghi hoặc quản trị viên mới được xóa.
+- Ghi hình dừng khi người ghi rời phòng, kết thúc cuộc họp hoặc đóng trang. Bản ghi đang chạy khi cuộc họp kết thúc được đánh dấu "Bị gián đoạn".
+
+### Quản trị
+- **Cấu hình hệ thống**: tên cơ quan, cho phép tự đăng ký, phê duyệt đăng ký, khóa đăng nhập tạm thời, bật/tắt ghi hình.
+- **Tài khoản**: tạo tài khoản, tìm kiếm, sửa thông tin và đơn vị, khóa/mở khóa, cấp quyền quản trị, đặt lại mật khẩu.
+- **Phê duyệt đăng ký**: duyệt hoặc từ chối đăng ký mới.
+- **Cơ cấu tổ chức**: quản lý cây đơn vị và xem thành viên từng đơn vị.
+- **Nhật ký đăng nhập**: lọc theo tài khoản và kết quả, có địa chỉ IP và trình duyệt.
+- **Nhật ký cuộc gọi**: lọc theo từ khóa và khoảng ngày, xem người tham gia cùng giờ vào và giờ rời phòng.
 
 ## Chạy trên máy (không cần Docker)
 
@@ -21,13 +46,11 @@ Stack: FastAPI, SQL Server, React + Vite, LiveKit (SFU) với egress để ghi h
 - Node.js 20 trở lên.
 - SQL Server (Express hoặc Developer) đang chạy trên máy, có bật đăng nhập SQL hoặc Windows.
 - ODBC Driver 18 for SQL Server (tải từ Microsoft).
-- LiveKit server (tải file `livekit-server` từ https://github.com/livekit/livekit/releases, hoặc `livekit-server.exe` trên Windows).
+- LiveKit server (tải `livekit-server` từ https://github.com/livekit/livekit/releases, hoặc `livekit-server.exe` trên Windows).
 
-### Bước 1: Tạo database (tùy chọn)
+### Bước 1: Tạo hoặc nâng cấp database
 
-Backend sẽ tự tạo database `MeetingDB` và các bảng khi khởi động. Nếu muốn tạo trước, mở `database.sql` trong SSMS hoặc Azure Data Studio rồi chạy toàn bộ.
-
-Nếu database đã được tạo từ phiên bản trước, chạy lại `database.sql` cũng an toàn. Script sẽ thêm cột `is_admin` vào bảng `users` và tạo bảng `chat_messages` nếu chưa có.
+Backend tự tạo database và bảng khi khởi động. Nếu database đã có từ phiên bản trước, mở `database.sql` trong SSMS hoặc Azure Data Studio rồi chạy toàn bộ. Script chỉ thêm những gì còn thiếu, chạy lại nhiều lần vẫn an toàn. Script này bổ sung cột phòng ban, số điện thoại, trạng thái phê duyệt, bảng cơ cấu tổ chức, nhật ký đăng nhập, người tham gia, yêu cầu vào phòng và cấu hình hệ thống. Bảng `recordings` cũng được chuyển sang cấu trúc mới.
 
 ### Bước 2: Cấu hình và chạy backend
 
@@ -61,7 +84,7 @@ cd backend
 python create_admin.py
 ```
 
-Script hỏi tên đăng nhập, tên hiển thị và mật khẩu (tối thiểu 8 ký tự). Sau đó đăng nhập bằng tài khoản này và vào mục **Quản trị** trên thanh điều hướng để tạo các tài khoản còn lại.
+Script hỏi tên đăng nhập, tên hiển thị và mật khẩu (tối thiểu 8 ký tự). Sau đó đăng nhập bằng tài khoản này, vào mục **Quản trị** trên thanh điều hướng để cấu hình hệ thống, tạo cơ cấu tổ chức và tạo các tài khoản còn lại. Tài khoản quản trị tạo bằng script không có số điện thoại hay đơn vị. Nên bổ sung hai thông tin này trong mục Tài khoản.
 
 ### Bước 4: Chạy LiveKit (để có video và âm thanh)
 
@@ -71,11 +94,9 @@ Mở một cửa sổ terminal khác, đứng ở thư mục gốc `meeting-app`
 livekit-server --config livekit/livekit-local.yaml --node-ip 127.0.0.1
 ```
 
-File `livekit-local.yaml` dùng key `devkey` và secret `devsecret`, khớp với backend. Server chạy ở cổng 7880, không cần Redis.
+File `livekit-local.yaml` dùng key `devkey` và secret `devsecret`, khớp với backend. Server chạy ở cổng 7880.
 
-Chạy trên cùng máy thì `--node-ip 127.0.0.1` là đủ. Nếu muốn các máy khác trong mạng LAN vào họp, thay `127.0.0.1` bằng IP LAN của máy này.
-
-Tính năng ghi hình cần egress và Redis, chỉ có trong chế độ Docker. Các tính năng khác (chat, chia sẻ màn hình, họp nhóm) vẫn hoạt động.
+Chạy trên cùng máy thì `--node-ip 127.0.0.1` là đủ. Nếu muốn các máy khác trong mạng LAN vào họp, thay `127.0.0.1` bằng IP LAN của máy này. Hướng dẫn đầy đủ cho mạng LAN không có internet nằm trong `OFFLINE.md`.
 
 ### Bước 5: Chạy frontend
 
@@ -89,8 +110,6 @@ npm run dev
 
 Mở http://localhost:5173 trong trình duyệt. Vite tự chuyển tiếp `/api` và `/ws` sang backend ở cổng 8000.
 
-Để thử với máy khác trong cùng mạng LAN, xem hướng dẫn trong `OFFLINE.md`.
-
 ## Chạy bằng Docker Compose
 
 ```bash
@@ -103,13 +122,15 @@ Sau khi các container lên:
 - API docs: http://localhost:8000/docs
 - SQL Server: localhost:1433, user `sa`, mật khẩu `YourStrong!Passw0rd`. Đổi mật khẩu này trước khi dùng thật. SQL Server 2022 cần khoảng 2 GB RAM trở lên.
 
-Nếu vào phòng báo lỗi `JOIN_FAILURE`, trình duyệt không kết nối được tới LiveKit qua WebRTC. Khi chạy trên cùng máy, mặc định `127.0.0.1` là đủ. Khi mở trang từ máy khác trong mạng LAN, đặt IP LAN của máy chạy Docker rồi khởi động lại LiveKit:
+Nếu vào phòng báo lỗi `JOIN_FAILURE`, trình duyệt không kết nối được tới LiveKit qua WebRTC. Khi mở trang từ máy khác trong mạng LAN, đặt IP LAN của máy chạy Docker rồi khởi động lại LiveKit:
 
 ```bash
 LIVEKIT_NODE_IP=192.168.1.10 docker compose up -d livekit
 ```
 
 Thay `192.168.1.10` bằng IP thật của máy bạn. Sau khi container chạy, tạo quản trị viên bằng `docker compose exec backend python create_admin.py`.
+
+Bản ghi ghi hình được lưu trong volume `recordings` gắn với container backend.
 
 ## Cấu hình quan trọng
 
@@ -119,7 +140,9 @@ Các biến trong `backend/.env`:
 | --- | --- |
 | `DATABASE_URL` | Chuỗi kết nối SQL Server |
 | `JWT_SECRET` | Khóa ký token, đặt chuỗi ngẫu nhiên dài khi triển khai |
-| `ALLOW_SELF_REGISTER` | `true` cho phép người dùng tự đăng ký. Đặt `false` khi công ty tự quản lý tài khoản |
+| `JWT_EXPIRE_MINUTES` | Thời hạn token đăng nhập |
+| `ALLOW_SELF_REGISTER` | Giá trị mặc định cho tự đăng ký. Sau khi chạy, quản trị viên đổi trong Cấu hình hệ thống |
+| `RECORDINGS_PATH` | Thư mục lưu file ghi hình trên máy chủ |
 | `CORS_ORIGINS` | Danh sách địa chỉ frontend được phép gọi API |
 | `LIVEKIT_URL`, `LIVEKIT_API_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | Kết nối tới LiveKit |
 
@@ -133,20 +156,26 @@ pip install -r requirements-dev.txt
 python -m pytest tests -q
 ```
 
-Bộ test bao phủ đăng ký, đăng nhập, khóa đăng nhập, đổi mật khẩu, tìm bạn và mời họp, lịch sử chat và quyền truy cập, đưa người tham gia ra khỏi phòng, và các thao tác quản trị viên.
+Bộ test bao phủ đăng ký và phê duyệt, cấu hình hệ thống, cơ cấu tổ chức, kết bạn hàng loạt, nhật ký đăng nhập và cuộc gọi, quy trình vào phòng bằng mã và phê duyệt của trưởng phòng, ghi hình, chat và các thao tác quản trị.
+
+Frontend kiểm tra bằng build:
+
+```bash
+cd frontend
+npm run build
+```
 
 ## Cấu trúc thư mục
 
 ```
 meeting-app/
-├── database.sql              script tạo database, bảng và nâng cấp bảng thủ công
+├── database.sql              tạo database, bảng và nâng cấp bảng thủ công (chạy lại an toàn)
 ├── docker-compose.yml        chạy toàn bộ hệ thống bằng Docker
 ├── OFFLINE.md                hướng dẫn triển khai trong mạng LAN nội bộ không có internet
 ├── start-lan.bat             khởi động LiveKit, backend, frontend trên Windows (LAN)
 ├── livekit/
 │   ├── livekit.yaml          cấu hình LiveKit server (dùng cho Docker)
-│   ├── livekit-local.yaml    cấu hình LiveKit server (chạy trực tiếp trên máy)
-│   └── egress.yaml           cấu hình egress (ghi hình, dùng cho Docker)
+│   └── livekit-local.yaml    cấu hình LiveKit server (chạy trực tiếp trên máy)
 ├── backend/
 │   ├── run.py                khởi động backend (python run.py)
 │   ├── create_admin.py       tạo quản trị viên đầu tiên
@@ -159,19 +188,26 @@ meeting-app/
 │       ├── main.py           khởi tạo FastAPI, lifespan, CORS
 │       ├── config.py         cấu hình đọc từ .env và biến môi trường
 │       ├── database.py       engine SQL Server, session, tự tạo DB
-│       ├── models.py         User, Friendship, Meeting, MeetingInvite, Recording, ChatMessage
+│       ├── models.py         User, OrgUnit, Friendship, Meeting, MeetingInvite, MeetingParticipant,
+│       │                     JoinRequest, Recording, ChatMessage, SystemSetting, LoginLog
 │       ├── schemas.py        Pydantic schemas
+│       ├── settings_service.py  đọc, ghi cấu hình hệ thống
+│       ├── org.py            cây đơn vị, người có quyền duyệt vào phòng
+│       ├── serializers.py    chuyển model thành dữ liệu trả về API
 │       ├── security.py       băm mật khẩu, JWT
 │       ├── ratelimit.py      giới hạn số lần đăng nhập sai
 │       ├── deps.py           lấy user hiện tại, kiểm tra quyền quản trị
-│       ├── livekit_service.py token LiveKit, egress, xóa phòng, đưa người ra khỏi phòng
+│       ├── livekit_service.py token LiveKit, xóa phòng, đưa người ra khỏi phòng
 │       ├── realtime.py       hub kết nối WebSocket theo user
 │       └── routers/
-│           ├── auth.py       đăng ký, đăng nhập, /me, đổi mật khẩu
-│           ├── admin.py      quản lý người dùng (chỉ quản trị viên)
-│           ├── friends.py    tìm người, kết bạn
-│           ├── meetings.py   tạo, lên lịch, tham gia, chat, đưa người ra, ghi hình, kết thúc
+│           ├── auth.py       đăng ký, đăng nhập, /me, đổi mật khẩu, danh sách đơn vị khi đăng ký
+│           ├── admin.py      quản trị: tài khoản, phê duyệt, cấu hình, cơ cấu, nhật ký
+│           ├── org.py        cây đơn vị và danh sách thành viên để kết bạn
+│           ├── friends.py    tìm người, kết bạn (đơn lẻ và hàng loạt)
+│           ├── meetings.py   tạo, lên lịch, vào phòng, chat, rời phòng, kết thúc
+│           ├── access.py     yêu cầu vào phòng và phê duyệt của trưởng phòng
 │           ├── calls.py      gọi 1-1, từ chối cuộc gọi
+│           ├── recordings.py ghi hình, nhận dữ liệu, xem, tải, xóa
 │           └── ws.py         endpoint /ws
 └── frontend/
     ├── Dockerfile
@@ -181,26 +217,31 @@ meeting-app/
     └── src/
         ├── App.jsx, main.jsx
         ├── index.css, features.css
-        ├── lib/              api, auth context, realtime (WebSocket), id
-        ├── components/       Layout (thanh điều hướng, thông báo), Chat, Participants
-        └── pages/            AuthPage, Dashboard, Friends, Room, Account, Admin
+        ├── lib/              api, auth context, realtime (WebSocket), recorder (ghi hình trên trình duyệt),
+        │                     org (xử lý cây đơn vị), format, id
+        ├── components/       Layout (thanh điều hướng có icon, thông báo), OrgTree, Modal,
+        │                     JoinByCode, AccessWaiter, PendingApprovals, Chat, Participants
+        └── pages/            AuthPage, Dashboard, Friends, Room, Recordings, Account,
+                              Admin (khung quản trị) và admin/: SettingsPage, UsersPage, ApprovalsPage,
+                              OrgPage, LoginLogsPage, CallLogsPage
 ```
 
 ## Thiết kế cho quy mô 100 người
 
 - Âm thanh và video đi qua LiveKit (SFU). Mỗi người chỉ upload một luồng, máy chủ phân phối cho những người khác. Cách này tránh bùng nổ băng thông của mesh P2P.
 - Client bật `adaptiveStream` và `dynacast` để giảm chất lượng video tự động khi người xem không cần độ phân giải cao.
-- `max_participants: 120` trong `livekit/livekit.yaml`. Có thể tăng nếu cần, nhưng nên benchmark trên phần cứng thật trước khi làm.
+- `max_participants: 120` trong `livekit/livekit.yaml`. Nên benchmark trên phần cứng thật trước khi tăng.
 - Chat gửi qua REST để lưu vào database, đồng thời phát qua data channel của LiveKit để người khác thấy ngay. Lịch sử được tải lại khi vào phòng (tối đa 200 tin gần nhất).
-- Connection pool SQL Server: `db_pool_size` và `db_max_overflow` trong config.
+- Ghi hình chạy trên máy người tổ chức nên không tốn tài nguyên máy chủ media. Đổi lại, máy người ghi phải đủ mạnh và trình duyệt phải mở trong suốt buổi ghi.
 
 ## Giới hạn hiện tại và việc nên làm tiếp
 
-- WebSocket thông báo dùng bộ nhớ trong một process. Vì vậy backend chạy một worker. Khi cần nhiều instance, chuyển `realtime.py` sang Redis pub/sub.
-- Giới hạn đăng nhập sai lưu trong bộ nhớ, cũng chỉ có hiệu lực với một worker.
-- Tạo bảng bằng `create_all`. Khi lên production nên dùng Alembic để quản lý migration.
+- Ghi hình phụ thuộc trình duyệt của người ghi. Nếu người ghi đóng trang, mất mạng hoặc máy treo, bản ghi dừng ở thời điểm đó. Muốn ghi hình ổn định hơn nên dùng egress phía máy chủ, khi đó cần thêm Redis và container egress.
+- Trình duyệt cần hỗ trợ MediaRecorder (Chrome, Edge). Safari trên iOS có thể không ghi được.
+- WebSocket thông báo dùng bộ nhớ trong một process. Vì vậy backend chạy một worker. Khi cần nhiều instance, chuyển `realtime.py` sang Redis pub/sub. Giới hạn đăng nhập sai cũng chỉ có hiệu lực với một worker.
+- Bảng được tạo bằng `create_all` và nâng cấp bằng `database.sql`. Khi lên production nên chuyển sang Alembic.
 - Chưa có refresh token. Token hết hạn sau `JWT_EXPIRE_MINUTES`.
 - Chưa có nhắc lịch (email/push) cho cuộc họp đã lên lịch.
-- Bản ghi ghi hình được lưu trong volume `recordings` của container egress (Docker). Muốn lưu lâu dài nên đẩy lên object storage (S3, Azure Blob).
-- Bộ test chạy trên SQLite, chưa kiểm thử trên SQL Server. Trước khi triển khai nên chạy thử trên SQL Server thật.
+- File ghi hình nằm trên ổ đĩa của máy chủ. Muốn lưu lâu dài nên đẩy lên object storage (S3, Azure Blob).
+- Bộ test chạy trên SQLite, chưa kiểm thử trên SQL Server. Trước khi triển khai nên chạy thử trên SQL Server thật và thử một buổi họp đầy đủ với LiveKit thật.
 - Cần đổi `JWT_SECRET`, mật khẩu SQL Server và cặp key LiveKit (`devkey`/`devsecret`) trước khi triển khai thật.

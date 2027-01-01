@@ -8,68 +8,80 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from app.config import settings
 from app.database import get_db
 from app.deps import get_current_user
-from app.livekit_service import (
-    build_join_token,
-    delete_room,
-    remove_participant,
-    start_recording,
-    stop_recording,
+from app.livekit_service import build_join_token, delete_room, remove_participant
+from app.models import (
+    ChatMessage,
+    JoinRequest,
+    Meeting,
+    MeetingInvite,
+    MeetingParticipant,
+    Recording,
+    User,
 )
-from app.models import ChatMessage, Meeting, MeetingInvite, Recording, User
+from app.org import approver_ids
 from app.realtime import hub
 from app.schemas import (
+    AccessCheckOut,
     ChatMessageIn,
     ChatMessageOut,
     MeetingCreateIn,
     MeetingJoinOut,
     MeetingOut,
-    RecordingOut,
-    UserOut,
 )
+from app.serializers import meeting_out
 
 router = APIRouter(prefix="/api/meetings", tags=["meetings"])
 
 MEETING_OPTIONS = (joinedload(Meeting.host), selectinload(Meeting.invites).joinedload(MeetingInvite.user))
+CODE_LENGTH = 9
 
 
-def new_code() -> str:
-    raw = secrets.token_hex(6)
-    return f"{raw[:4]}-{raw[4:8]}-{raw[8:]}"
-
-
-def to_meeting_out(meeting: Meeting) -> MeetingOut:
-    return MeetingOut(
-        id=meeting.id,
-        code=meeting.code,
-        title=meeting.title,
-        host=UserOut.model_validate(meeting.host),
-        scheduled_start=meeting.scheduled_start,
-        is_direct=meeting.is_direct,
-        is_active=meeting.is_active,
-        created_at=meeting.created_at,
-        invitees=[UserOut.model_validate(invite.user) for invite in meeting.invites],
-    )
+def new_code(db: Session) -> str:
+    while True:
+        code = f"{secrets.randbelow(10 ** CODE_LENGTH):0{CODE_LENGTH}d}"
+        if db.scalar(select(Meeting.id).where(Meeting.code == code)) is None:
+            return code
 
 
 def get_meeting_or_404(db: Session, code: str) -> Meeting:
-    meeting = db.scalar(select(Meeting).options(*MEETING_OPTIONS).where(Meeting.code == code))
+    meeting = db.scalar(select(Meeting).options(*MEETING_OPTIONS).where(Meeting.code == code.strip()))
     if meeting is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Không tìm thấy cuộc họp")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Không tìm thấy cuộc họp với mã này")
     return meeting
 
 
 def can_access(db: Session, meeting: Meeting, user: User) -> bool:
     if meeting.host_id == user.id:
         return True
-    invite_id = db.scalar(
+    invited = db.scalar(
         select(MeetingInvite.id).where(MeetingInvite.meeting_id == meeting.id, MeetingInvite.user_id == user.id)
     )
-    return invite_id is not None
+    if invited is not None:
+        return True
+    approved = db.scalar(
+        select(JoinRequest.id).where(
+            JoinRequest.meeting_id == meeting.id,
+            JoinRequest.requester_id == user.id,
+            JoinRequest.status == "approved",
+        )
+    )
+    return approved is not None
 
 
 def require_host(meeting: Meeting, user: User) -> None:
     if meeting.host_id != user.id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Chỉ người tổ chức mới thực hiện được thao tác này")
+
+
+def _close_open_participations(db: Session, meeting: Meeting, user_id: int | None, when: datetime) -> None:
+    query = select(MeetingParticipant).where(
+        MeetingParticipant.meeting_id == meeting.id,
+        MeetingParticipant.left_at.is_(None),
+    )
+    if user_id is not None:
+        query = query.where(MeetingParticipant.user_id == user_id)
+    for row in db.scalars(query).all():
+        row.left_at = when
 
 
 @router.post("", response_model=MeetingOut, status_code=status.HTTP_201_CREATED)
@@ -82,13 +94,17 @@ def create_meeting(
     invitee_ids = {uid for uid in payload.invitee_ids if uid != me.id}
     if invitee_ids:
         found = db.scalars(
-            select(User.id).where(User.id.in_(invitee_ids), User.is_active == True)
+            select(User.id).where(
+                User.id.in_(invitee_ids),
+                User.is_active == True,
+                User.approval_status == "approved",
+            )
         ).all()
         if len(found) != len(invitee_ids):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Có người tham gia không hợp lệ")
 
     meeting = Meeting(
-        code=new_code(),
+        code=new_code(db),
         title=payload.title.strip(),
         host_id=me.id,
         scheduled_start=payload.scheduled_start,
@@ -106,7 +122,7 @@ def create_meeting(
             uid,
             {"type": "meeting_invite", "data": {"code": meeting.code, "title": meeting.title, "host": me.display_name}},
         )
-    return to_meeting_out(meeting)
+    return meeting_out(meeting)
 
 
 @router.get("", response_model=list[MeetingOut])
@@ -119,7 +135,7 @@ def list_meetings(me: User = Depends(get_current_user), db: Session = Depends(ge
         .order_by(Meeting.created_at.desc())
         .limit(100)
     ).all()
-    return [to_meeting_out(m) for m in meetings]
+    return [meeting_out(m) for m in meetings]
 
 
 @router.get("/{code}", response_model=MeetingOut)
@@ -127,7 +143,52 @@ def get_meeting(code: str, me: User = Depends(get_current_user), db: Session = D
     meeting = get_meeting_or_404(db, code)
     if not can_access(db, meeting, me):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Bạn không được mời vào cuộc họp này")
-    return to_meeting_out(meeting)
+    return meeting_out(meeting)
+
+
+@router.post("/{code}/request-access", response_model=AccessCheckOut)
+def request_access(
+    code: str,
+    background: BackgroundTasks,
+    me: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    meeting = get_meeting_or_404(db, code)
+    if not meeting.is_active:
+        raise HTTPException(status.HTTP_410_GONE, "Cuộc họp đã kết thúc")
+    if can_access(db, meeting, me):
+        return AccessCheckOut(status="allowed", meeting_code=meeting.code)
+
+    existing = db.scalar(
+        select(JoinRequest).where(
+            JoinRequest.meeting_id == meeting.id,
+            JoinRequest.requester_id == me.id,
+            JoinRequest.status == "pending",
+        )
+    )
+    if existing is not None:
+        return AccessCheckOut(status="pending", request_id=existing.id, meeting_code=meeting.code)
+
+    request = JoinRequest(meeting_id=meeting.id, requester_id=me.id, status="pending")
+    db.add(request)
+    db.commit()
+    db.refresh(request)
+
+    for approver_id in approver_ids(db, meeting.host) - {me.id}:
+        background.add_task(
+            hub.send_to_user,
+            approver_id,
+            {
+                "type": "join_request",
+                "data": {
+                    "id": request.id,
+                    "meeting_code": meeting.code,
+                    "meeting_title": meeting.title,
+                    "requester": me.display_name,
+                },
+            },
+        )
+    return AccessCheckOut(status="pending", request_id=request.id, meeting_code=meeting.code)
 
 
 @router.post("/{code}/join", response_model=MeetingJoinOut)
@@ -138,6 +199,18 @@ def join_meeting(code: str, me: User = Depends(get_current_user), db: Session = 
     if not can_access(db, meeting, me):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Bạn không được mời vào cuộc họp này")
     is_host = meeting.host_id == me.id
+
+    open_row = db.scalar(
+        select(MeetingParticipant.id).where(
+            MeetingParticipant.meeting_id == meeting.id,
+            MeetingParticipant.user_id == me.id,
+            MeetingParticipant.left_at.is_(None),
+        )
+    )
+    if open_row is None:
+        db.add(MeetingParticipant(meeting_id=meeting.id, user_id=me.id))
+        db.commit()
+
     token = build_join_token(
         identity=f"{me.id}-{secrets.token_hex(4)}",
         name=me.display_name,
@@ -149,8 +222,16 @@ def join_meeting(code: str, me: User = Depends(get_current_user), db: Session = 
         server_url=settings.livekit_url,
         room=meeting.code,
         is_host=is_host,
-        meeting=to_meeting_out(meeting),
+        meeting=meeting_out(meeting),
     )
+
+
+@router.post("/{code}/leave", status_code=status.HTTP_204_NO_CONTENT)
+def leave_meeting(code: str, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    meeting = get_meeting_or_404(db, code)
+    _close_open_participations(db, meeting, me.id, datetime.now(timezone.utc))
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/{code}/end", status_code=status.HTTP_204_NO_CONTENT)
@@ -162,70 +243,19 @@ def end_meeting(
 ):
     meeting = get_meeting_or_404(db, code)
     require_host(meeting, me)
+    now = datetime.now(timezone.utc)
     meeting.is_active = False
+    meeting.ended_at = now
+    _close_open_participations(db, meeting, None, now)
+    running = db.scalars(
+        select(Recording).where(Recording.meeting_id == meeting.id, Recording.status == "recording")
+    ).all()
+    for recording in running:
+        recording.status = "interrupted"
+        recording.ended_at = now
     db.commit()
     background.add_task(delete_room, meeting.code)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
-
-
-@router.get("/{code}/recordings", response_model=list[RecordingOut])
-def list_recordings(code: str, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    meeting = get_meeting_or_404(db, code)
-    require_host(meeting, me)
-    return db.scalars(
-        select(Recording).where(Recording.meeting_id == meeting.id).order_by(Recording.created_at.desc())
-    ).all()
-
-
-@router.post("/{code}/recordings", response_model=RecordingOut, status_code=status.HTTP_201_CREATED)
-async def start_meeting_recording(
-    code: str,
-    me: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    meeting = get_meeting_or_404(db, code)
-    require_host(meeting, me)
-    if not meeting.is_active:
-        raise HTTPException(status.HTTP_410_GONE, "Cuộc họp đã kết thúc")
-    running = db.scalar(
-        select(Recording.id).where(Recording.meeting_id == meeting.id, Recording.status == "recording")
-    )
-    if running is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Cuộc họp đang được ghi hình")
-    file_name = f"{meeting.code}-{datetime.now(timezone.utc):%Y%m%d-%H%M%S}.mp4"
-    egress_id = await start_recording(meeting.code, file_name)
-    recording = Recording(
-        meeting_id=meeting.id,
-        egress_id=egress_id,
-        file_name=file_name,
-        status="recording",
-        started_by=me.id,
-    )
-    db.add(recording)
-    db.commit()
-    db.refresh(recording)
-    return recording
-
-
-@router.post("/{code}/recordings/{recording_id}/stop", response_model=RecordingOut)
-async def stop_meeting_recording(
-    code: str,
-    recording_id: int,
-    me: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    meeting = get_meeting_or_404(db, code)
-    require_host(meeting, me)
-    recording = db.scalar(
-        select(Recording).where(Recording.id == recording_id, Recording.meeting_id == meeting.id)
-    )
-    if recording is None or recording.status != "recording":
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Không có bản ghi đang chạy")
-    await stop_recording(recording.egress_id)
-    recording.status = "stopped"
-    db.commit()
-    db.refresh(recording)
-    return recording
 
 
 @router.get("/{code}/messages", response_model=list[ChatMessageOut])

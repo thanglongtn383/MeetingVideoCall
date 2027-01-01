@@ -1,10 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { DisconnectReason } from "livekit-client";
 import { LiveKitRoom, RoomAudioRenderer, VideoConference, useRoomContext } from "@livekit/components-react";
-import { api } from "../lib/api.js";
+import { Circle, LogOut } from "lucide-react";
+import { api, apiUploadBlob } from "../lib/api.js";
+import { RoomRecorder, recordingSupported } from "../lib/recorder.js";
 import Chat from "../components/Chat.jsx";
 import Participants from "../components/Participants.jsx";
+import AccessWaiter from "../components/AccessWaiter.jsx";
 
 const ROOM_OPTIONS = { adaptiveStream: true, dynacast: true };
 
@@ -31,29 +34,65 @@ function describeDisconnect(reason) {
   }
 }
 
+async function notifyLeft(code) {
+  try {
+    await api(`/meetings/${code}/leave`, { method: "POST" });
+  } catch {}
+}
+
 export default function Room() {
   const { code } = useParams();
   const navigate = useNavigate();
   const [join, setJoin] = useState(null);
+  const [gate, setGate] = useState(null);
+  const [gateBusy, setGateBusy] = useState(false);
   const [error, setError] = useState("");
   const [ended, setEnded] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [options, setOptions] = useState(null);
+
+  useEffect(() => {
+    api("/auth/options")
+      .then(setOptions)
+      .catch(() => setOptions({ recording_enabled: false }));
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     setJoin(null);
     setError("");
     setEnded("");
+    setGate(null);
     api(`/meetings/${code}/join`, { method: "POST" })
       .then((data) => {
         if (!cancelled) setJoin(data);
       })
       .catch((err) => {
-        if (!cancelled) setError(err.message);
+        if (cancelled) return;
+        if (err.status === 403) setGate({ requestId: null, message: err.message });
+        else setError(err.message);
       });
     return () => {
       cancelled = true;
     };
-  }, [code]);
+  }, [code, attempt]);
+
+  async function requestAccess() {
+    setGateBusy(true);
+    setGate((g) => ({ ...g, message: "" }));
+    try {
+      const result = await api(`/meetings/${code}/request-access`, { method: "POST" });
+      if (result.status === "allowed") {
+        setAttempt((n) => n + 1);
+      } else {
+        setGate({ requestId: result.request_id, message: "" });
+      }
+    } catch (err) {
+      setGate({ requestId: null, message: err.message });
+    } finally {
+      setGateBusy(false);
+    }
+  }
 
   if (error) {
     return (
@@ -73,6 +112,36 @@ export default function Room() {
     );
   }
 
+  if (gate) {
+    return (
+      <div className="center gate">
+        <section className="card gate-card">
+          <h2>Cần phê duyệt để vào phòng</h2>
+          {gate.requestId ? (
+            <AccessWaiter
+              requestId={gate.requestId}
+              onApproved={() => setAttempt((n) => n + 1)}
+              onDenied={() => setGate({ requestId: null, message: "Yêu cầu vào phòng đã bị từ chối." })}
+            />
+          ) : (
+            <>
+              <p className="muted">Bạn không nằm trong danh sách mời. Gửi yêu cầu tới trưởng phòng để được vào.</p>
+              {gate.message && <div className="error">{gate.message}</div>}
+              <div className="row">
+                <button onClick={requestAccess} disabled={gateBusy}>
+                  Gửi yêu cầu vào phòng
+                </button>
+                <button className="ghost" onClick={() => navigate("/")}>
+                  Về trang chủ
+                </button>
+              </div>
+            </>
+          )}
+        </section>
+      </div>
+    );
+  }
+
   if (!join) return <div className="center">Đang vào phòng họp...</div>;
 
   return (
@@ -84,52 +153,111 @@ export default function Room() {
         video
         audio
         options={ROOM_OPTIONS}
-        onDisconnected={(reason) => setEnded(describeDisconnect(reason))}
+        onDisconnected={(reason) => {
+          notifyLeft(join.meeting.code);
+          setEnded(describeDisconnect(reason));
+        }}
         className="room-inner"
       >
-        <RoomLayout meeting={join.meeting} isHost={join.is_host} />
+        <RoomLayout
+          meeting={join.meeting}
+          isHost={join.is_host}
+          recordingEnabled={Boolean(options?.recording_enabled)}
+        />
       </LiveKitRoom>
     </div>
   );
 }
 
-function RoomLayout({ meeting, isHost }) {
+function RoomLayout({ meeting, isHost, recordingEnabled }) {
   const room = useRoomContext();
   const [panels, setPanels] = useState({ chat: true, people: true });
-  const [recordingId, setRecordingId] = useState(null);
+  const [recording, setRecording] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const recorderRef = useRef(null);
+  const sessionRef = useRef(null);
+  const canRecord = isHost && recordingEnabled && recordingSupported();
 
   function togglePanel(name) {
     setPanels((current) => ({ ...current, [name]: !current[name] }));
   }
 
-  async function toggleRecording() {
+  async function startRecording() {
     setBusy(true);
     setNotice("");
+    let rec = null;
     try {
-      if (recordingId) {
-        await api(`/meetings/${meeting.code}/recordings/${recordingId}/stop`, { method: "POST" });
-        setRecordingId(null);
-        setNotice("Đã dừng ghi hình. Bản ghi sẽ được lưu trên máy chủ.");
-      } else {
-        const rec = await api(`/meetings/${meeting.code}/recordings`, { method: "POST" });
-        setRecordingId(rec.id);
-        setNotice("Đang ghi hình cuộc họp.");
-      }
+      rec = await api(`/meetings/${meeting.code}/recordings`, { method: "POST" });
+      const recorder = new RoomRecorder(room, {
+        onChunk: (blob) => apiUploadBlob(`/recordings/${rec.id}/chunks`, blob),
+        onError: (err) => setNotice(`Lỗi ghi hình: ${err.message}`),
+      });
+      recorder.start();
+      recorderRef.current = recorder;
+      sessionRef.current = { id: rec.id, startedAt: Date.now() };
+      setRecording(true);
+      setNotice("Đang ghi hình cuộc họp.");
     } catch (err) {
+      if (rec) await closeRecording(rec.id, 0);
       setNotice(err.message);
     } finally {
       setBusy(false);
     }
   }
 
+  async function closeRecording(id, duration) {
+    try {
+      await api(`/recordings/${id}/stop`, { method: "POST", body: { duration_seconds: duration } });
+    } catch {}
+  }
+
+  async function stopRecording() {
+    const recorder = recorderRef.current;
+    const session = sessionRef.current;
+    recorderRef.current = null;
+    sessionRef.current = null;
+    setRecording(false);
+    if (!recorder || !session) return;
+    await recorder.stop();
+    const duration = Math.round((Date.now() - session.startedAt) / 1000);
+    await closeRecording(session.id, duration);
+  }
+
+  async function toggleRecording() {
+    if (recording) {
+      setBusy(true);
+      await stopRecording();
+      setBusy(false);
+      setNotice("Đã dừng ghi hình. Bản ghi được lưu trong mục Video đã lưu.");
+    } else {
+      await startRecording();
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      stopRecording();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function leaveRoom() {
+    setBusy(true);
+    await stopRecording();
+    await notifyLeft(meeting.code);
+    room.disconnect();
+  }
+
   async function endMeeting() {
     if (!window.confirm("Kết thúc cuộc họp cho tất cả mọi người?")) return;
+    setBusy(true);
+    await stopRecording();
     try {
       await api(`/meetings/${meeting.code}/end`, { method: "POST" });
     } catch (err) {
       setNotice(err.message);
+      setBusy(false);
     }
   }
 
@@ -148,12 +276,17 @@ function RoomLayout({ meeting, isHost }) {
       )}
       <div className="room-toolbar">
         <strong>{meeting.title}</strong>
-        <span className="muted">Mã: {meeting.code}</span>
+        <span className="muted">Mã phòng: {meeting.code}</span>
+        {recording && (
+          <span className="rec-badge">
+            <Circle size={10} fill="currentColor" /> REC
+          </span>
+        )}
         {notice && <span className="notice-inline">{notice}</span>}
         <div className="spacer" />
-        {isHost && (
-          <button onClick={toggleRecording} disabled={busy}>
-            {recordingId ? "Dừng ghi hình" : "Ghi hình"}
+        {canRecord && (
+          <button onClick={toggleRecording} disabled={busy} className={recording ? "danger" : ""}>
+            {recording ? "Dừng ghi hình" : "Ghi hình"}
           </button>
         )}
         <button className="ghost" onClick={() => togglePanel("people")}>
@@ -163,12 +296,12 @@ function RoomLayout({ meeting, isHost }) {
           {panels.chat ? "Ẩn chat" : "Hiện chat"}
         </button>
         {isHost && (
-          <button className="danger" onClick={endMeeting}>
+          <button className="danger" onClick={endMeeting} disabled={busy}>
             Kết thúc
           </button>
         )}
-        <button className="ghost" onClick={() => room.disconnect()}>
-          Rời phòng
+        <button className="ghost" onClick={leaveRoom} disabled={busy}>
+          <LogOut size={16} /> Rời phòng
         </button>
       </div>
       <div className="room-body">

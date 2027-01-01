@@ -32,10 +32,18 @@ export function AuthProvider({ children }) {
 
   const register = useCallback(
     async (values) => {
-      saveSession(await api("/auth/register", { method: "POST", body: values }));
+      const result = await api("/auth/register", { method: "POST", body: values });
+      if (result.status === "active") saveSession({ access_token: result.access_token, user: result.user });
+      return result;
     },
     [saveSession]
   );
+
+  const refreshUser = useCallback(async () => {
+    const me = await api("/auth/me");
+    setUser(me);
+    return me;
+  }, []);
 
   const logout = useCallback(() => {
     setToken(null);
@@ -43,8 +51,8 @@ export function AuthProvider({ children }) {
   }, []);
 
   const value = useMemo(
-    () => ({ user, loading, login, register, logout }),
-    [user, loading, login, register, logout]
+    () => ({ user, loading, login, register, logout, refreshUser }),
+    [user, loading, login, register, logout, refreshUser]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -16,19 +16,44 @@ export class ApiError extends Error {
   }
 }
 
-export async function api(path, { method = "GET", body } = {}) {
-  const headers = { "Content-Type": "application/json" };
+function authHeaders(extra = {}) {
+  const headers = { ...extra };
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
+  return headers;
+}
 
+export async function api(path, { method = "GET", body } = {}) {
   const res = await fetch(`/api${path}`, {
     method,
-    headers,
+    headers: authHeaders(body !== undefined ? { "Content-Type": "application/json" } : {}),
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
 
   if (res.status === 204) return null;
 
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new ApiError(errorMessage(res.status, data), res.status);
+  }
+  return data;
+}
+
+export async function apiBlob(path) {
+  const res = await fetch(`/api${path}`, { headers: authHeaders() });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new ApiError(errorMessage(res.status, data), res.status);
+  }
+  return res.blob();
+}
+
+export async function apiUploadBlob(path, blob) {
+  const res = await fetch(`/api${path}`, {
+    method: "POST",
+    headers: authHeaders({ "Content-Type": "application/octet-stream" }),
+    body: blob,
+  });
   const data = await res.json().catch(() => null);
   if (!res.ok) {
     throw new ApiError(errorMessage(res.status, data), res.status);

@@ -6,7 +6,16 @@ from app.database import get_db
 from app.deps import get_current_user
 from app.models import Friendship, User
 from app.realtime import hub
-from app.schemas import FriendOut, FriendRequestIn, FriendsOut, FriendshipOut, UserSearchOut
+from app.schemas import (
+    FriendBulkIn,
+    FriendBulkOut,
+    FriendOut,
+    FriendRequestIn,
+    FriendsOut,
+    FriendshipOut,
+    SkippedOut,
+    UserSearchOut,
+)
 
 router = APIRouter(prefix="/api", tags=["friends"])
 
@@ -29,6 +38,13 @@ def are_friends(db: Session, a_id: int, b_id: int) -> bool:
     return friendship is not None and friendship.status == "accepted"
 
 
+def _create_request(db: Session, me: User, target: User) -> Friendship:
+    friendship = Friendship(requester_id=me.id, addressee_id=target.id, status="pending")
+    db.add(friendship)
+    db.flush()
+    return friendship
+
+
 @router.get("/users/search", response_model=list[UserSearchOut])
 def search_users(
     q: str = Query(min_length=1, max_length=50),
@@ -40,6 +56,7 @@ def search_users(
         .where(
             User.id != me.id,
             User.is_active == True,
+            User.approval_status == "approved",
             or_(
                 User.username.contains(q.lower(), autoescape=True),
                 User.display_name.contains(q, autoescape=True),
@@ -101,7 +118,11 @@ def send_request(
     db: Session = Depends(get_db),
 ):
     target = db.scalar(
-        select(User).where(User.username == payload.username.lower(), User.is_active == True)
+        select(User).where(
+            User.username == payload.username.lower(),
+            User.is_active == True,
+            User.approval_status == "approved",
+        )
     )
     if target is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Không tìm thấy người dùng")
@@ -109,8 +130,7 @@ def send_request(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Không thể kết bạn với chính mình")
     if find_friendship(db, me.id, target.id) is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Đã có lời mời hoặc đã là bạn bè")
-    friendship = Friendship(requester_id=me.id, addressee_id=target.id, status="pending")
-    db.add(friendship)
+    friendship = _create_request(db, me, target)
     db.commit()
     friendship = db.scalar(select(Friendship).options(*FRIEND_OPTIONS).where(Friendship.id == friendship.id))
     background.add_task(
@@ -119,6 +139,37 @@ def send_request(
         {"type": "friend_request", "data": {"id": friendship.id, "from": me.display_name}},
     )
     return FriendshipOut.model_validate(friendship)
+
+
+@router.post("/friends/requests/bulk", response_model=FriendBulkOut)
+def send_bulk_requests(
+    payload: FriendBulkIn,
+    background: BackgroundTasks,
+    me: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    sent: list[int] = []
+    skipped: list[SkippedOut] = []
+    for user_id in dict.fromkeys(payload.user_ids):
+        if user_id == me.id:
+            skipped.append(SkippedOut(user_id=user_id, reason="Không thể kết bạn với chính mình"))
+            continue
+        target = db.get(User, user_id)
+        if target is None or not target.is_active or target.approval_status != "approved":
+            skipped.append(SkippedOut(user_id=user_id, reason="Không tìm thấy người dùng"))
+            continue
+        if find_friendship(db, me.id, target.id) is not None:
+            skipped.append(SkippedOut(user_id=user_id, reason="Đã là bạn bè hoặc đã có lời mời"))
+            continue
+        friendship = _create_request(db, me, target)
+        sent.append(target.id)
+        background.add_task(
+            hub.send_to_user,
+            target.id,
+            {"type": "friend_request", "data": {"id": friendship.id, "from": me.display_name}},
+        )
+    db.commit()
+    return FriendBulkOut(sent=sent, skipped=skipped)
 
 
 @router.post("/friends/requests/{friendship_id}/accept", response_model=FriendshipOut)

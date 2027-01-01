@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
+import { Film, LogOut, ShieldCheck, UserRound, Users, Video } from "lucide-react";
 import { useAuth } from "../lib/auth.jsx";
-
 import { api } from "../lib/api.js";
 import { connectRealtime, disconnectRealtime, useRealtime } from "../lib/realtime.js";
 import { newId } from "../lib/id.js";
@@ -21,10 +21,10 @@ export default function Layout() {
   }, []);
 
   const pushToast = useCallback(
-    (toast) => {
+    (toast, sticky = false) => {
       const id = newId();
       setToasts((items) => [...items, { ...toast, id }]);
-      if (!toast.call) setTimeout(() => dismiss(id), 7000);
+      if (!sticky) setTimeout(() => dismiss(id), 7000);
     },
     [dismiss]
   );
@@ -43,10 +43,25 @@ export default function Layout() {
           pushToast({ text: `${d.host} mời bạn vào "${d.title}"`, to: `/room/${d.code}` });
           break;
         case "call_invite":
-          pushToast({ text: `${d.caller} đang gọi cho bạn`, call: d.code });
+          pushToast({ text: `${d.caller} đang gọi cho bạn`, call: d.code }, true);
           break;
         case "call_declined":
           pushToast({ text: `${d.by} đã từ chối cuộc gọi` });
+          break;
+        case "join_request":
+          pushToast({ text: `${d.requester} xin vào "${d.meeting_title}"`, joinRequest: d.id }, true);
+          break;
+        case "join_request_decided":
+          pushToast({
+            text:
+              d.status === "approved"
+                ? `Yêu cầu vào phòng ${d.meeting_code} đã được duyệt`
+                : `Yêu cầu vào phòng ${d.meeting_code} đã bị từ chối`,
+            to: d.status === "approved" ? `/room/${d.meeting_code}` : undefined,
+          });
+          break;
+        case "registration_pending":
+          pushToast({ text: `${d.display_name} (@${d.username}) vừa đăng ký, chờ phê duyệt`, to: "/admin/approvals" });
           break;
         default:
           break;
@@ -69,26 +84,52 @@ export default function Layout() {
     navigate(`/room/${toast.call}`);
   }
 
+  async function decideJoin(toast, action) {
+    dismiss(toast.id);
+    try {
+      await api(`/join-requests/${toast.joinRequest}/${action}`, { method: "POST" });
+    } catch {}
+  }
+
+  const navItems = [
+    { to: "/", label: "Cuộc họp", icon: Video, end: true },
+    { to: "/friends", label: "Bạn bè", icon: Users },
+    { to: "/recordings", label: "Video đã lưu", icon: Film },
+    { to: "/account", label: "Tài khoản", icon: UserRound },
+  ];
+
   return (
     <div className="app">
       <header className="topbar">
-        <Link to="/" className="brand">MeetHub</Link>
+        <Link to="/" className="brand">
+          MeetHub
+        </Link>
         <nav className="nav">
-          <NavLink to="/">Cuộc họp</NavLink>
-          <NavLink to="/friends">Bạn bè</NavLink>
-          <NavLink to="/account">Tài khoản</NavLink>
-          {user?.is_admin && <NavLink to="/admin">Quản trị</NavLink>}
+          {navItems.map(({ to, label, icon: Icon, end }) => (
+            <NavLink key={to} to={to} end={end}>
+              <Icon size={17} />
+              <span>{label}</span>
+            </NavLink>
+          ))}
+          {user?.is_admin && (
+            <NavLink to="/admin">
+              <ShieldCheck size={17} />
+              <span>Quản trị</span>
+            </NavLink>
+          )}
         </nav>
         <div className="userbox">
           <span>{user?.display_name}</span>
           <button
-            className="ghost"
+            className="ghost icon-only"
+            title="Đăng xuất"
             onClick={() => {
               logout();
               navigate("/login");
             }}
           >
-            Đăng xuất
+            <LogOut size={17} />
+            <span>Đăng xuất</span>
           </button>
         </div>
       </header>
@@ -109,7 +150,15 @@ export default function Layout() {
                 </button>
               </div>
             )}
-            {t.to && !t.call && (
+            {t.joinRequest && (
+              <div className="toast-actions">
+                <button onClick={() => decideJoin(t, "approve")}>Duyệt</button>
+                <button className="ghost" onClick={() => decideJoin(t, "deny")}>
+                  Từ chối
+                </button>
+              </div>
+            )}
+            {t.to && !t.call && !t.joinRequest && (
               <button
                 onClick={() => {
                   dismiss(t.id);

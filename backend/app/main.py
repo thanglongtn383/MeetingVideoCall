@@ -7,7 +7,7 @@ from sqlalchemy.exc import OperationalError
 
 from app.config import settings
 from app.database import Base, engine, ensure_database
-from app.routers import admin, auth, calls, friends, meetings, ws
+from app.routers import access, admin, auth, calls, friends, meetings, org, recordings, ws
 
 
 @asynccontextmanager
@@ -38,9 +38,12 @@ app.add_middleware(
 )
 
 app.include_router(auth.router)
+app.include_router(org.router)
 app.include_router(friends.router)
 app.include_router(meetings.router)
+app.include_router(access.router)
 app.include_router(calls.router)
+app.include_router(recordings.router)
 app.include_router(admin.router)
 app.include_router(ws.router)
 

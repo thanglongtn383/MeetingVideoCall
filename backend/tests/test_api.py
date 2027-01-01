@@ -1,10 +1,10 @@
 import jwt
-import pytest
 
 from app.config import settings
 from app.routers import meetings as meetings_router
 
 PASSWORD = "matkhau123"
+PHONE = "0901234567"
 
 
 def create_meeting(client, owner: dict, title: str, invitee_ids: list[int] | None = None) -> dict:
@@ -29,17 +29,15 @@ def make_friends(client, first: dict, second: dict) -> None:
     assert accept.status_code == 200, accept.text
 
 
-def test_register_login_and_me(client, make_user):
+def test_me_returns_unit_and_phone(client, make_user, unit):
     alice = make_user("alice", "Nguyễn Văn An")
-
     me = client.get("/api/auth/me", headers=alice["headers"])
     assert me.status_code == 200
-    assert me.json()["display_name"] == "Nguyễn Văn An"
-    assert me.json()["is_admin"] is False
-
-    login = client.post("/api/auth/login", json={"username": "alice", "password": PASSWORD})
-    assert login.status_code == 200
-    assert login.json()["user"]["username"] == "alice"
+    body = me.json()
+    assert body["display_name"] == "Nguyễn Văn An"
+    assert body["is_admin"] is False
+    assert body["phone"] == PHONE
+    assert body["unit"]["id"] == unit
 
 
 def test_wrong_password_is_rejected(client, make_user):
@@ -48,24 +46,22 @@ def test_wrong_password_is_rejected(client, make_user):
     assert response.status_code == 401
 
 
-def test_duplicate_username_is_rejected(client, make_user):
-    make_user("alice")
-    response = client.post(
-        "/api/auth/register",
-        json={"username": "alice", "display_name": "Khác", "password": PASSWORD},
-    )
-    assert response.status_code == 409
+def test_duplicate_username_is_rejected(client, unit):
+    body = {"username": "alice", "display_name": "Alice", "password": PASSWORD, "phone": PHONE, "unit_id": unit}
+    first = client.post("/api/auth/register", json=body)
+    assert first.status_code == 201
+    second = client.post("/api/auth/register", json=body)
+    assert second.status_code == 409
 
 
-def test_self_register_can_be_disabled(client, monkeypatch):
+def test_self_register_can_be_disabled(client, unit, monkeypatch):
     monkeypatch.setattr(settings, "allow_self_register", False)
-
     options = client.get("/api/auth/options")
-    assert options.json() == {"allow_self_register": False}
+    assert options.json()["allow_self_register"] is False
 
     response = client.post(
         "/api/auth/register",
-        json={"username": "bob", "display_name": "Bob", "password": PASSWORD},
+        json={"username": "bob", "display_name": "Bob", "password": PASSWORD, "phone": PHONE, "unit_id": unit},
     )
     assert response.status_code == 403
 
@@ -235,7 +231,7 @@ def test_admin_endpoints_require_admin(client, make_user):
     assert client.get("/api/admin/users", headers=alice["headers"]).status_code == 403
 
 
-def test_admin_manages_users(client, make_user, make_admin):
+def test_admin_manages_users(client, make_user, make_admin, unit):
     admin = make_admin()
     bob = make_user("bob", "Bob")
     headers = admin["headers"]
@@ -244,19 +240,13 @@ def test_admin_manages_users(client, make_user, make_admin):
     assert listing.status_code == 200
     assert {u["username"] for u in listing.json()} == {"admin", "bob"}
 
-    created = client.post(
-        "/api/admin/users",
-        json={"username": "carol", "display_name": "Carol", "password": PASSWORD},
-        headers=headers,
-    )
+    payload = {"username": "carol", "display_name": "Carol", "password": PASSWORD, "phone": PHONE, "unit_id": unit}
+    created = client.post("/api/admin/users", json=payload, headers=headers)
     assert created.status_code == 201
     assert created.json()["is_admin"] is False
+    assert created.json()["unit_id"] == unit
 
-    duplicate = client.post(
-        "/api/admin/users",
-        json={"username": "carol", "display_name": "Carol", "password": PASSWORD},
-        headers=headers,
-    )
+    duplicate = client.post("/api/admin/users", json=payload, headers=headers)
     assert duplicate.status_code == 409
 
     locked = client.patch(f"/api/admin/users/{bob['id']}", json={"is_active": False}, headers=headers)

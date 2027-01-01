@@ -11,22 +11,24 @@ os.environ["ALLOW_SELF_REGISTER"] = "true"
 
 from fastapi.testclient import TestClient
 
+from app.config import settings
 from app.database import Base, SessionLocal, engine
 from app.main import app
-from app.models import User
+from app.models import OrgUnit, User
 from app.ratelimit import login_limiter
 from app.security import hash_password
 
 PASSWORD = "matkhau123"
+PHONE = "0901234567"
 
 
-def _auth_info(body: dict, username: str, password: str) -> dict:
+def _info(username: str, password: str, user_id: int, token: str | None) -> dict:
     return {
-        "id": body["user"]["id"],
+        "id": user_id,
         "username": username,
         "password": password,
-        "token": body["access_token"],
-        "headers": {"Authorization": f"Bearer {body['access_token']}"},
+        "token": token,
+        "headers": {"Authorization": f"Bearer {token}"} if token else {},
     }
 
 
@@ -39,10 +41,11 @@ def _remove_test_database_file():
 
 
 @pytest.fixture(autouse=True)
-def fresh_database():
+def fresh_database(tmp_path, monkeypatch):
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
     login_limiter._failures.clear()
+    monkeypatch.setattr(settings, "recordings_path", str(tmp_path / "recordings"))
     yield
 
 
@@ -53,37 +56,77 @@ def client():
 
 
 @pytest.fixture
-def make_user(client):
-    def _make(username: str, display_name: str | None = None, password: str = PASSWORD) -> dict:
-        response = client.post(
-            "/api/auth/register",
-            json={
-                "username": username,
-                "display_name": display_name or username.title(),
-                "password": password,
-            },
-        )
-        assert response.status_code == 201, response.text
-        return _auth_info(response.json(), username, password)
+def make_unit():
+    def _make(name: str, kind: str = "dept", parent_id: int | None = None) -> int:
+        with SessionLocal() as db:
+            unit = OrgUnit(name=name, kind=kind, parent_id=parent_id)
+            db.add(unit)
+            db.commit()
+            db.refresh(unit)
+            return unit.id
 
     return _make
 
 
 @pytest.fixture
-def make_admin(client):
+def unit(make_unit):
+    return make_unit("Phòng Kế hoạch")
+
+
+@pytest.fixture
+def make_user(client, unit):
+    def _make(
+        username: str,
+        display_name: str | None = None,
+        password: str = PASSWORD,
+        unit_id: int | None = None,
+        phone: str = PHONE,
+        is_unit_head: bool = False,
+        approved: bool = True,
+        login: bool = True,
+    ) -> dict:
+        with SessionLocal() as db:
+            user = User(
+                username=username,
+                display_name=display_name or username.title(),
+                password_hash=hash_password(password),
+                phone=phone,
+                unit_id=unit_id if unit_id is not None else unit,
+                is_unit_head=is_unit_head,
+                approval_status="approved" if approved else "pending",
+            )
+            db.add(user)
+            db.commit()
+            db.refresh(user)
+            user_id = user.id
+        token = None
+        if login and approved:
+            response = client.post("/api/auth/login", json={"username": username, "password": password})
+            assert response.status_code == 200, response.text
+            token = response.json()["access_token"]
+        return _info(username, password, user_id, token)
+
+    return _make
+
+
+@pytest.fixture
+def make_admin(client, unit):
     def _make(username: str = "admin", password: str = PASSWORD) -> dict:
         with SessionLocal() as db:
-            db.add(
-                User(
-                    username=username,
-                    display_name="Quản trị viên",
-                    password_hash=hash_password(password),
-                    is_admin=True,
-                )
+            user = User(
+                username=username,
+                display_name="Quản trị viên",
+                password_hash=hash_password(password),
+                phone=PHONE,
+                unit_id=unit,
+                is_admin=True,
             )
+            db.add(user)
             db.commit()
+            db.refresh(user)
+            user_id = user.id
         response = client.post("/api/auth/login", json={"username": username, "password": password})
         assert response.status_code == 200, response.text
-        return _auth_info(response.json(), username, password)
+        return _info(username, password, user_id, response.json()["access_token"])
 
     return _make

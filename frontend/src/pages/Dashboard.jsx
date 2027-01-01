@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../lib/api.js";
 import { useRealtime } from "../lib/realtime.js";
+import JoinByCode from "../components/JoinByCode.jsx";
+import PendingApprovals from "../components/PendingApprovals.jsx";
 
 function formatTime(value) {
   return value ? new Date(value).toLocaleString("vi-VN") : "Không hẹn giờ";
@@ -110,6 +112,9 @@ export default function Dashboard() {
 
   return (
     <div className="dashboard">
+      <PendingApprovals />
+      <JoinByCode />
+
       <section className="card">
         <h2>Tạo cuộc họp</h2>
         <form className="stack" onSubmit={createMeeting}>
@@ -201,11 +206,16 @@ export default function Dashboard() {
               <div>
                 <div className="strong">{m.title}</div>
                 <div className="muted">
-                  {formatTime(m.scheduled_start)} · Tổ chức: {m.host.display_name} · Mã: {m.code}
+                  {formatTime(m.scheduled_start)} · Tổ chức: {m.host.display_name}
                 </div>
+                <div className="muted">Mã phòng: <span className="code-chip">{m.code}</span></div>
                 {!m.is_active && <div className="muted">Đã kết thúc</div>}
               </div>
-              {m.is_active && <Link className="button-link" to={`/room/${m.code}`}>Tham gia</Link>}
+              {m.is_active && (
+                <Link className="button-link" to={`/room/${m.code}`}>
+                  Tham gia
+                </Link>
+              )}
             </li>
           ))}
         </ul>
