@@ -11,9 +11,10 @@ import {
   useRoomContext,
   useTracks,
 } from "@livekit/components-react";
-import { Circle, LogOut, Mic, MicOff, MessageSquare, MonitorOff, MonitorUp, PhoneOff, Users, Video, VideoOff } from "lucide-react";
+import { Circle, LogOut, Maximize2, Minimize2, Mic, MicOff, MessageSquare, MonitorOff, MonitorUp, PhoneOff, Users, Video, VideoOff } from "lucide-react";
 import { api, apiUploadBlob } from "../lib/api.js";
 import { RoomRecorder, recordingSupported } from "../lib/recorder.js";
+import { isSelfCamera, keyOf, trackLabel } from "../lib/tracks.js";
 import Chat from "../components/Chat.jsx";
 import Participants from "../components/Participants.jsx";
 import AccessWaiter from "../components/AccessWaiter.jsx";
@@ -210,6 +211,9 @@ function RoomLayout({ meeting, isHost, recordingEnabled }) {
     return { chat: wide, people: wide };
   });
   const [hidden, setHidden] = useState(() => new Set());
+  const [focusKey, setFocusKey] = useState("");
+  const [fullscreen, setFullscreen] = useState(false);
+  const layoutRef = useRef(null);
   const [recording, setRecording] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -217,20 +221,44 @@ function RoomLayout({ meeting, isHost, recordingEnabled }) {
   const sessionRef = useRef(null);
   const canRecord = isHost && recordingEnabled && recordingSupported();
 
-  const selfCamera = tracks.find((t) => t.participant.isLocal && t.source === Track.Source.Camera);
-  const selfScreen = tracks.find((t) => t.participant.isLocal && t.source === Track.Source.ScreenShare);
-  const remoteTracks = tracks.filter((t) => !t.participant.isLocal && !hidden.has(t.participant.identity));
-  const alone = remoteTracks.length === 0;
-  const cameraIsMain = alone && !selfScreen && Boolean(selfCamera);
-  const mainTracks = selfScreen ? [selfScreen, ...remoteTracks] : remoteTracks;
+  const selfCamera = tracks.find(isSelfCamera);
+  const visibleTracks = tracks.filter((t) => !hidden.has(keyOf(t)));
+  const focused = visibleTracks.find((t) => keyOf(t) === focusKey);
+  const gridTracks = visibleTracks.filter((t) => !isSelfCamera(t));
+  const cameraIsMain = Boolean(selfCamera) && (focused ? isSelfCamera(focused) : gridTracks.length === 0);
+  const mainTracks = focused ? [focused] : gridTracks;
+  const focusOptions = visibleTracks.map((t) => ({ key: keyOf(t), label: trackLabel(t) }));
+  const fullscreenSupported = document.fullscreenEnabled === true;
 
-  function toggleHidden(identity) {
+  function toggleHidden(key) {
     setHidden((current) => {
       const next = new Set(current);
-      if (next.has(identity)) next.delete(identity);
-      else next.add(identity);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
       return next;
     });
+  }
+
+  function toggleFocus(key) {
+    setFocusKey((current) => (current === key ? "" : key));
+  }
+
+  useEffect(() => {
+    function syncFullscreen() {
+      setFullscreen(document.fullscreenElement !== null && document.fullscreenElement === layoutRef.current);
+    }
+    document.addEventListener("fullscreenchange", syncFullscreen);
+    return () => document.removeEventListener("fullscreenchange", syncFullscreen);
+  }, []);
+
+  async function toggleFullscreen() {
+    setNotice("");
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await layoutRef.current?.requestFullscreen();
+    } catch (err) {
+      setNotice(`Không bật được toàn màn hình: ${err.message}`);
+    }
   }
 
   async function toggleMedia(kind) {
@@ -330,7 +358,7 @@ function RoomLayout({ meeting, isHost, recordingEnabled }) {
   const insecure = !window.isSecureContext;
 
   return (
-    <div className="room-layout">
+    <div className="room-layout" ref={layoutRef}>
       {insecure && (
         <div className="warning-banner">
           <strong>Không thể dùng camera và micro.</strong> Trang đang mở bằng địa chỉ http không an toàn ({window.location.origin}).
@@ -348,6 +376,34 @@ function RoomLayout({ meeting, isHost, recordingEnabled }) {
           </span>
         )}
         {notice && <span className="notice-inline">{notice}</span>}
+        <span className="spacer" />
+        <div className="toolbar-actions">
+          <select
+            className="focus-select"
+            value={focused ? focusKey : ""}
+            onChange={(e) => setFocusKey(e.target.value)}
+            aria-label="Màn hình hiển thị lớn"
+          >
+            <option value="">Xem lưới</option>
+            {focusOptions.map((o) => (
+              <option key={o.key} value={o.key}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+          {fullscreenSupported && (
+            <button
+              type="button"
+              className="ghost small"
+              onClick={toggleFullscreen}
+              aria-pressed={fullscreen}
+              title={fullscreen ? "Thoát toàn màn hình" : "Toàn màn hình"}
+            >
+              {fullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+              <span className="btn-text">{fullscreen ? "Thoát toàn màn hình" : "Toàn màn hình"}</span>
+            </button>
+          )}
+        </div>
       </div>
       <div className="room-body">
         <div className="video-area">
@@ -377,8 +433,11 @@ function RoomLayout({ meeting, isHost, recordingEnabled }) {
               <Participants
                 meetingCode={meeting.code}
                 isHost={isHost}
+                tracks={tracks}
                 hidden={hidden}
+                focusKey={focused ? focusKey : ""}
                 onToggleHidden={toggleHidden}
+                onToggleFocus={toggleFocus}
                 onShowAll={() => setHidden(new Set())}
               />
             )}

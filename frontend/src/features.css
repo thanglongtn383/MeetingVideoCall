@@ -1357,6 +1357,45 @@ select {
   flex: 1;
 }
 
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.participant-sub {
+  padding-left: 26px;
+}
+
+.participant-sub .pick-name {
+  color: var(--muted);
+}
+
+.sub-icon {
+  flex: none;
+  color: var(--muted);
+}
+
+.toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.focus-select {
+  width: auto;
+  max-width: 240px;
+  padding: 6px 8px;
+  font-size: 13px;
+}
+
+.room-layout:fullscreen {
+  padding: 8px;
+  background: var(--bg);
+}
+
 @media (max-width: 640px) {
   .app:has(.room-layout) > .topbar,
   .app:has(.room-layout) > .nav {
@@ -1485,6 +1524,33 @@ select {
   .self-view,
   .stage-audio {
     max-width: 40%;
+  }
+
+  .room-toolbar > strong {
+    flex: 1 1 0;
+  }
+
+  .room-toolbar .muted {
+    flex: 0 1 auto;
+    max-width: 72px;
+  }
+
+  .toolbar-actions {
+    flex: none;
+    gap: 6px;
+  }
+
+  .toolbar-actions .btn-text {
+    display: none;
+  }
+
+  .toolbar-actions .ghost.small {
+    padding: 6px 8px;
+  }
+
+  .focus-select {
+    max-width: 96px;
+    font-size: 12px;
   }
 }
 
