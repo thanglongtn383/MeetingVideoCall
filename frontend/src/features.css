@@ -149,3 +149,280 @@ button.small {
     max-height: 120px;
   }
 }
+
+@media (max-width: 640px) {
+  body {
+    font-size: 15px;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  .topbar {
+    padding: 10px 12px;
+    gap: 8px 12px;
+  }
+
+  .brand {
+    font-size: 17px;
+  }
+
+  .nav {
+    order: 3;
+    width: 100%;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .nav a {
+    flex: 0 0 auto;
+    padding: 10px 12px;
+    white-space: nowrap;
+  }
+
+  .userbox {
+    gap: 8px;
+  }
+
+  .userbox > span {
+    max-width: 96px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .content {
+    padding: 12px;
+  }
+
+  .card {
+    padding: 14px;
+    border-radius: 10px;
+  }
+
+  .dashboard,
+  .friends {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .stack {
+    gap: 12px;
+  }
+
+  input {
+    font-size: 16px;
+    padding: 11px 12px;
+  }
+
+  button {
+    min-height: 44px;
+    padding: 11px 16px;
+  }
+
+  button.small {
+    min-height: 36px;
+    padding: 7px 12px;
+    font-size: 14px;
+  }
+
+  button.chip-remove {
+    min-height: 0;
+    padding: 0 6px;
+  }
+
+  .chip {
+    padding: 8px 12px;
+  }
+
+  .list-item {
+    flex-wrap: wrap;
+    padding: 12px;
+  }
+
+  .list-item > div:first-child {
+    min-width: 0;
+    flex: 1 1 60%;
+    word-break: break-word;
+  }
+
+  .row {
+    flex-wrap: wrap;
+  }
+
+  .button-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .notice {
+    padding: 10px 12px;
+  }
+
+  .auth-page {
+    align-items: flex-start;
+    padding: 24px 12px;
+  }
+
+  .auth-card {
+    max-width: 100%;
+  }
+
+  .toasts {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+  }
+
+  .toast {
+    min-width: 0;
+    max-width: none;
+  }
+
+  .room {
+    height: auto;
+    min-height: calc(100vh - 120px);
+  }
+
+  .room-inner {
+    height: auto;
+  }
+
+  .room-layout {
+    height: auto;
+    gap: 8px;
+  }
+
+  .room-toolbar {
+    gap: 6px;
+    padding: 8px;
+  }
+
+  .room-toolbar > strong {
+    flex: 1 1 100%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .room-toolbar .spacer {
+    display: none;
+  }
+
+  .room-toolbar button {
+    min-height: 38px;
+    padding: 8px 10px;
+    font-size: 13px;
+  }
+
+  .room-toolbar .notice-inline {
+    flex: 1 1 100%;
+  }
+
+  .warning-banner {
+    font-size: 13px;
+    padding: 10px 12px;
+  }
+
+  .stage {
+    flex: none;
+    height: 56vw;
+    max-height: 60vh;
+    min-height: 200px;
+  }
+
+  .room-body {
+    flex-direction: column;
+  }
+
+  .side {
+    width: 100%;
+    height: auto;
+    min-height: 300px;
+  }
+
+  .side .chat {
+    flex: none;
+    height: 320px;
+  }
+
+  .participants {
+    max-height: 150px;
+  }
+
+  .chat-input {
+    padding: 8px;
+  }
+
+  .chat-input button {
+    min-height: 40px;
+  }
+
+  .admin-table thead {
+    display: none;
+  }
+
+  .admin-table,
+  .admin-table tbody,
+  .admin-table tr,
+  .admin-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .admin-table tr {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+  }
+
+  .admin-table td {
+    border: none;
+    padding: 3px 0;
+  }
+
+  .admin-table td:nth-child(1)::before,
+  .admin-table td:nth-child(2)::before,
+  .admin-table td:nth-child(3)::before,
+  .admin-table td:nth-child(4)::before {
+    display: block;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .admin-table td:nth-child(1)::before {
+    content: "Tên đăng nhập";
+  }
+
+  .admin-table td:nth-child(2)::before {
+    content: "Tên hiển thị";
+  }
+
+  .admin-table td:nth-child(3)::before {
+    content: "Trạng thái";
+  }
+
+  .admin-table td:nth-child(4)::before {
+    content: "Vai trò";
+  }
+
+  .admin-table td:nth-child(5) {
+    padding-top: 8px;
+  }
+
+  .admin-actions {
+    gap: 8px;
+  }
+
+  .admin-actions button {
+    flex: 1 1 auto;
+  }
+}
