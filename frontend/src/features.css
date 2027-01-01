@@ -146,22 +146,7 @@ button.small {
   }
 
   .nav {
-    order: 3;
-    width: 100%;
-    gap: 4px;
-    overflow-x: auto;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .nav::-webkit-scrollbar {
     display: none;
-  }
-
-  .nav a {
-    flex: 0 0 auto;
-    padding: 10px 12px;
-    white-space: nowrap;
   }
 
   .userbox {
@@ -1079,6 +1064,11 @@ select {
     flex-wrap: nowrap;
     gap: 8px;
     padding: 10px 12px;
+    position: sticky;
+    top: 0;
+    background: var(--panel);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
 
   .userbox {
@@ -1086,59 +1076,92 @@ select {
     min-width: 0;
   }
 
-  .userbox > span {
-    max-width: 110px;
+  .userbox-name {
+    display: none;
+  }
+
+  .userbox .icon-only span {
+    display: none;
+  }
+
+  .userbox .icon-only {
+    padding: 8px;
+  }
+
+  .tabbar {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    z-index: 60;
+    display: grid;
+    grid-template-columns: repeat(var(--tabs, 4), minmax(0, 1fr));
+    gap: 4px;
+    padding: 6px;
+    background: rgba(19, 27, 46, 0.94);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    box-shadow: var(--shadow);
+  }
+
+  .tabbar a {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-width: 0;
+    min-height: 56px;
+    padding: 4px 2px;
+    border-radius: 14px;
+    border-bottom: none;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.2;
+    text-decoration: none;
+  }
+
+  .tabbar a:hover {
+    transform: none;
+  }
+
+  .tabbar a.active {
+    color: var(--text);
+  }
+
+  .tab-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 52px;
+    height: 30px;
+    border-radius: 999px;
+    transition: background 0.2s ease, color 0.2s ease;
+  }
+
+  .tabbar a.active .tab-icon {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .tab-label {
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .nav {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 60;
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
-    gap: 2px;
-    padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
-    background: var(--panel);
-    border-top: 1px solid var(--border);
-    overflow: visible;
-  }
-
-  .nav a {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 3px;
-    min-width: 0;
-    padding: 6px 2px;
-    border-radius: 8px;
-    border-bottom: none;
-    color: var(--muted);
-    font-size: 11px;
-    line-height: 1.2;
-    text-align: center;
-    white-space: normal;
-  }
-
-  .nav a.active {
-    color: var(--accent);
-    background: rgba(79, 124, 255, 0.12);
-    border-bottom: none;
-  }
-
   .content {
-    padding: 12px 12px 96px;
+    padding: 12px 12px calc(104px + env(safe-area-inset-bottom));
   }
 
   .toasts {
     left: 12px;
     right: 12px;
-    bottom: 84px;
+    bottom: calc(96px + env(safe-area-inset-bottom));
   }
 
   .toast {
@@ -1398,7 +1421,7 @@ select {
 
 @media (max-width: 640px) {
   .app:has(.room-layout) > .topbar,
-  .app:has(.room-layout) > .nav {
+  .app:has(.room-layout) > .tabbar {
     display: none;
   }
 

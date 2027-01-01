@@ -92,11 +92,15 @@ export default function Layout() {
   }
 
   const navItems = [
-    { to: "/", label: "Cuộc họp", icon: Video, end: true },
-    { to: "/friends", label: "Bạn bè", icon: Users },
-    { to: "/recordings", label: "Video đã lưu", icon: Film },
-    { to: "/account", label: "Tài khoản", icon: UserRound },
+    { to: "/", label: "Cuộc họp", short: "Họp", icon: Video, end: true },
+    { to: "/friends", label: "Bạn bè", short: "Bạn bè", icon: Users },
+    { to: "/recordings", label: "Video đã lưu", short: "Video", icon: Film },
+    { to: "/account", label: "Tài khoản", short: "Tài khoản", icon: UserRound },
   ];
+
+  if (user?.is_admin) {
+    navItems.push({ to: "/admin", label: "Quản trị", short: "Quản trị", icon: ShieldCheck });
+  }
 
   return (
     <div className="app">
@@ -114,12 +118,6 @@ export default function Layout() {
               <span>{label}</span>
             </NavLink>
           ))}
-          {user?.is_admin && (
-            <NavLink to="/admin">
-              <ShieldCheck size={17} />
-              <span>Quản trị</span>
-            </NavLink>
-          )}
         </nav>
         <div className="userbox">
           <span className="avatar" aria-hidden="true">
@@ -129,6 +127,7 @@ export default function Layout() {
           <button
             className="ghost icon-only"
             title="Đăng xuất"
+            aria-label="Đăng xuất"
             onClick={() => {
               logout();
               navigate("/login");
@@ -143,6 +142,17 @@ export default function Layout() {
       <main className="content">
         <Outlet />
       </main>
+
+      <nav className="tabbar" aria-label="Menu chính" style={{ "--tabs": navItems.length }}>
+        {navItems.map(({ to, short, icon: Icon, end }) => (
+          <NavLink key={to} to={to} end={end}>
+            <span className="tab-icon">
+              <Icon size={20} />
+            </span>
+            <span className="tab-label">{short}</span>
+          </NavLink>
+        ))}
+      </nav>
 
       <div className="toasts">
         {toasts.map((t) => (
