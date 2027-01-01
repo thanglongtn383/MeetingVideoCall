@@ -1,8 +1,55 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
+import { Film, ShieldCheck, Users, Video } from "lucide-react";
 import { useAuth } from "../lib/auth.jsx";
 import { api } from "../lib/api.js";
 import { unitOptions } from "../lib/org.js";
+
+function AuthShell({ companyName, title, children }) {
+  return (
+    <div className="auth-shell">
+      <aside className="auth-hero">
+        <div className="auth-brand-row">
+          <span className="brand-mark large">
+            <Video size={22} />
+          </span>
+          <span className="auth-brand">{companyName}</span>
+        </div>
+        <div className="auth-hero-body">
+          <h2>Họp trực tuyến an toàn ngay trong cơ quan</h2>
+          <p>Gọi video, chia sẻ màn hình và quản lý cuộc họp theo phòng ban, chạy hoàn toàn trong mạng nội bộ.</p>
+          <ul className="auth-features">
+            <li>
+              <span>
+                <Users size={18} />
+              </span>
+              Mời và kết bạn theo cơ cấu tổ chức
+            </li>
+            <li>
+              <span>
+                <ShieldCheck size={18} />
+              </span>
+              Tài khoản do quản trị viên phê duyệt
+            </li>
+            <li>
+              <span>
+                <Film size={18} />
+              </span>
+              Video ghi hình chỉ người quay mới xem được
+            </li>
+          </ul>
+        </div>
+        <p className="auth-hero-foot">Hoạt động trong mạng LAN, không cần internet</p>
+      </aside>
+      <section className="auth-panel">
+        <div className="auth-form-wrap">
+          <h1 className="auth-title">{title}</h1>
+          {children}
+        </div>
+      </section>
+    </div>
+  );
+}
 
 export default function AuthPage({ mode }) {
   const isRegister = mode === "register";
@@ -30,17 +77,14 @@ export default function AuthPage({ mode }) {
 
   if (isRegister && !options.allow_self_register) {
     return (
-      <div className="auth-page">
-        <div className="card auth-card">
-          <h1>Đăng ký</h1>
-          <p className="muted">
-            Tự đăng ký tài khoản đã bị tắt. Vui lòng liên hệ quản trị viên để được cấp tài khoản.
-          </p>
-          <p className="muted">
-            <Link to="/login">Về trang đăng nhập</Link>
-          </p>
-        </div>
-      </div>
+      <AuthShell companyName={options.company_name} title="Đăng ký">
+        <p className="muted">
+          Tự đăng ký tài khoản đã bị tắt. Vui lòng liên hệ quản trị viên để được cấp tài khoản.
+        </p>
+        <p className="auth-switch">
+          <Link to="/login">Về trang đăng nhập</Link>
+        </p>
+      </AuthShell>
     );
   }
 
@@ -73,23 +117,18 @@ export default function AuthPage({ mode }) {
 
   if (pendingMessage) {
     return (
-      <div className="auth-page">
-        <div className="card auth-card">
-          <h1>Đăng ký thành công</h1>
-          <p className="notice-inline">{pendingMessage}</p>
-          <p className="muted">
-            <Link to="/login">Về trang đăng nhập</Link>
-          </p>
-        </div>
-      </div>
+      <AuthShell companyName={options.company_name} title="Đăng ký thành công">
+        <p className="notice-inline">{pendingMessage}</p>
+        <p className="auth-switch">
+          <Link to="/login">Về trang đăng nhập</Link>
+        </p>
+      </AuthShell>
     );
   }
 
   return (
-    <div className="auth-page">
-      <form className="card auth-card" onSubmit={submit}>
-        <h1>{options.company_name}</h1>
-        <h2 className="auth-title">{isRegister ? "Tạo tài khoản" : "Đăng nhập"}</h2>
+    <AuthShell companyName={options.company_name} title={isRegister ? "Tạo tài khoản" : "Chào mừng trở lại"}>
+      <form className="auth-form" onSubmit={submit}>
         <label>
           Tên đăng nhập
           <input name="username" value={form.username} onChange={update} required minLength={isRegister ? 3 : 1} autoComplete="username" />
@@ -130,11 +169,11 @@ export default function AuthPage({ mode }) {
           />
         </label>
         {error && <div className="error">{error}</div>}
-        <button type="submit" disabled={busy}>
+        <button type="submit" className="auth-submit" disabled={busy}>
           {busy ? "Đang xử lý..." : isRegister ? "Đăng ký" : "Đăng nhập"}
         </button>
         {options.allow_self_register && (
-          <p className="muted">
+          <p className="auth-switch">
             {isRegister ? (
               <>
                 Đã có tài khoản? <Link to="/login">Đăng nhập</Link>
@@ -147,6 +186,6 @@ export default function AuthPage({ mode }) {
           </p>
         )}
       </form>
-    </div>
+    </AuthShell>
   );
 }

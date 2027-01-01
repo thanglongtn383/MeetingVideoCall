@@ -2,6 +2,14 @@ export function formatDateTime(value) {
   return value ? new Date(value).toLocaleString("vi-VN") : "—";
 }
 
+export function formatClockTime(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  const time = date.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+  const sameDay = date.toDateString() === new Date().toDateString();
+  return sameDay ? time : `${time} ${date.toLocaleDateString("vi-VN")}`;
+}
+
 export function formatDuration(seconds) {
   const total = Math.max(0, Math.round(seconds || 0));
   const h = Math.floor(total / 3600);

@@ -1,6 +1,9 @@
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from app.config import settings
+from app.database import SessionLocal
+from app.models import Recording
 
 PASSWORD = "matkhau123"
 PHONE = "0901234567"
@@ -252,47 +255,91 @@ def test_request_access_to_ended_meeting_is_gone(client, make_user):
     assert response.status_code == 410
 
 
-def test_recording_flow_saves_file_and_lists_it(client, make_user, tmp_path):
+def test_every_member_records_a_private_copy(client, make_user):
     alice = make_user("alice", "Nguyễn Văn An")
     bob = make_user("bob")
     meeting = create_meeting(client, alice, "Họp báo cáo", invitee_ids=[bob["id"]])
 
     start = client.post(f"/api/meetings/{meeting['code']}/recordings", headers=alice["headers"])
     assert start.status_code == 201
-    recording_id = start.json()["id"]
-
+    alice_id = start.json()["id"]
     assert client.post(f"/api/meetings/{meeting['code']}/recordings", headers=alice["headers"]).status_code == 409
-    assert client.post(f"/api/meetings/{meeting['code']}/recordings", headers=bob["headers"]).status_code == 403
+    bob_start = client.post(f"/api/meetings/{meeting['code']}/recordings", headers=bob["headers"])
+    assert bob_start.status_code == 201
+    bob_id = bob_start.json()["id"]
 
-    chunk_url = f"/api/recordings/{recording_id}/chunks"
+    chunk_url = f"/api/recordings/{alice_id}/chunks"
     assert client.post(chunk_url, content=b"abc", headers=alice["headers"]).json()["size_bytes"] == 3
     assert client.post(chunk_url, content=b"defg", headers=alice["headers"]).json()["size_bytes"] == 7
     assert client.post(chunk_url, content=b"x", headers=bob["headers"]).status_code == 403
+    client.post(f"/api/recordings/{bob_id}/chunks", content=b"bob", headers=bob["headers"])
 
-    stop = client.post(
-        f"/api/recordings/{recording_id}/stop",
-        json={"duration_seconds": 12},
-        headers=alice["headers"],
-    )
+    stop = client.post(f"/api/recordings/{alice_id}/stop", json={"duration_seconds": 12}, headers=alice["headers"])
     assert stop.status_code == 200
     assert stop.json()["status"] == "finished"
     assert stop.json()["size_bytes"] == 7
     assert stop.json()["duration_seconds"] == 12
+    client.post(f"/api/recordings/{bob_id}/stop", json={"duration_seconds": 3}, headers=bob["headers"])
 
-    rows = client.get("/api/recordings", headers=bob["headers"]).json()
-    assert [r["id"] for r in rows] == [recording_id]
-    assert rows[0]["title"] == "Họp báo cáo"
+    alice_rows = client.get("/api/recordings", headers=alice["headers"]).json()
+    assert [r["id"] for r in alice_rows] == [alice_id]
+    assert alice_rows[0]["title"] == "Họp báo cáo"
+    assert [r["id"] for r in client.get("/api/recordings", headers=bob["headers"]).json()] == [bob_id]
 
-    download = client.get(f"/api/recordings/{recording_id}/file", headers=bob["headers"])
+    download = client.get(f"/api/recordings/{alice_id}/file", headers=alice["headers"])
     assert download.status_code == 200
     assert download.content == b"abcdefg"
+    assert client.get(f"/api/recordings/{alice_id}/file", headers=bob["headers"]).status_code == 403
+    assert client.delete(f"/api/recordings/{alice_id}", headers=bob["headers"]).status_code == 403
 
-    deleted = client.delete(f"/api/recordings/{recording_id}", headers=bob["headers"])
-    assert deleted.status_code == 403
-    deleted = client.delete(f"/api/recordings/{recording_id}", headers=alice["headers"])
-    assert deleted.status_code == 204
+    assert client.delete(f"/api/recordings/{alice_id}", headers=alice["headers"]).status_code == 204
     assert client.get("/api/recordings", headers=alice["headers"]).json() == []
-    assert not any(Path(settings.recordings_path).glob("*.webm"))
+    assert not any(Path(settings.recordings_path).glob(f"{meeting['code']}-*-u{alice['id']}-*.webm"))
+
+
+def test_outsider_cannot_record_meeting(client, make_user):
+    alice = make_user("alice")
+    carol = make_user("carol")
+    meeting = create_meeting(client, alice)
+    response = client.post(f"/api/meetings/{meeting['code']}/recordings", headers=carol["headers"])
+    assert response.status_code == 403
+
+
+def test_admin_purges_recordings_older_than_retention(client, make_user, make_admin):
+    alice = make_user("alice")
+    admin = make_admin()
+    assert client.get("/api/auth/options").json()["recording_retention_days"] == 0
+    rejected = client.put("/api/admin/settings", json={"recording_retention_days": -1}, headers=admin["headers"])
+    assert rejected.status_code == 422
+    client.put("/api/admin/settings", json={"recording_retention_days": 7}, headers=admin["headers"])
+
+    old_id = client.post("/api/screen-recordings", json={"title": "Cũ"}, headers=alice["headers"]).json()["id"]
+    client.post(f"/api/recordings/{old_id}/stop", json={"duration_seconds": 1}, headers=alice["headers"])
+    new_id = client.post("/api/screen-recordings", json={"title": "Mới"}, headers=alice["headers"]).json()["id"]
+    client.post(f"/api/recordings/{new_id}/stop", json={"duration_seconds": 1}, headers=alice["headers"])
+    with SessionLocal() as db:
+        row = db.get(Recording, old_id)
+        row.started_at = datetime.now(timezone.utc) - timedelta(days=10)
+        db.commit()
+
+    response = client.post("/api/admin/recordings/purge", headers=admin["headers"])
+    assert response.status_code == 200
+    assert response.json() == {"deleted": 1}
+    assert [r["id"] for r in client.get("/api/recordings", headers=alice["headers"]).json()] == [new_id]
+
+    client.put("/api/admin/settings", json={"recording_retention_days": 0}, headers=admin["headers"])
+    assert client.post("/api/admin/recordings/purge", headers=admin["headers"]).json() == {"deleted": 0}
+
+
+def test_meeting_start_time_is_set_by_first_join(client, make_user):
+    alice = make_user("alice")
+    bob = make_user("bob")
+    meeting = create_meeting(client, alice, invitee_ids=[bob["id"]])
+    first = client.post(f"/api/meetings/{meeting['code']}/join", headers=alice["headers"]).json()
+    started = first["meeting"]["started_at"]
+    assert started is not None
+    second = client.post(f"/api/meetings/{meeting['code']}/join", headers=bob["headers"]).json()
+    assert second["meeting"]["started_at"] == started
 
 
 def test_outsider_cannot_see_recording(client, make_user):

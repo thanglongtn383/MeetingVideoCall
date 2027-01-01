@@ -108,6 +108,10 @@ IF COL_LENGTH(N'dbo.meetings', N'ended_at') IS NULL
     ALTER TABLE dbo.meetings ADD ended_at DATETIMEOFFSET NULL;
 GO
 
+IF COL_LENGTH(N'dbo.meetings', N'started_at') IS NULL
+    ALTER TABLE dbo.meetings ADD started_at DATETIMEOFFSET NULL;
+GO
+
 IF OBJECT_ID(N'dbo.meeting_invites', N'U') IS NULL
 CREATE TABLE dbo.meeting_invites (
     id INT IDENTITY(1,1) NOT NULL,

@@ -33,6 +33,7 @@ class AuthOptionsOut(BaseModel):
     require_registration_approval: bool
     company_name: str
     recording_enabled: bool
+    recording_retention_days: int
 
 
 class RegisterIn(BaseModel):
@@ -171,6 +172,7 @@ class MeetingOut(BaseModel):
     is_direct: bool
     is_active: bool
     created_at: datetime
+    started_at: datetime | None = None
     ended_at: datetime | None = None
     invitees: list[UserOut]
 
@@ -285,6 +287,7 @@ class SettingsOut(BaseModel):
     login_max_failures: int
     login_lock_minutes: int
     recording_enabled: bool
+    recording_retention_days: int
 
 
 class SettingsIn(BaseModel):
@@ -294,6 +297,7 @@ class SettingsIn(BaseModel):
     login_max_failures: int | None = Field(default=None, ge=1, le=50)
     login_lock_minutes: int | None = Field(default=None, ge=1, le=1440)
     recording_enabled: bool | None = None
+    recording_retention_days: int | None = Field(default=None, ge=0, le=3650)
 
 
 class LoginLogOut(BaseModel):

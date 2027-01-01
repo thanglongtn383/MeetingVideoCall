@@ -1,3 +1,5 @@
+import asyncio
+import logging
 import time
 from contextlib import asynccontextmanager
 
@@ -7,7 +9,22 @@ from sqlalchemy.exc import OperationalError
 
 from app.config import settings
 from app.database import Base, engine, ensure_database
+from app.recording_service import run_purge_once
 from app.routers import access, admin, auth, calls, friends, meetings, org, recordings, ws
+
+logger = logging.getLogger(__name__)
+PURGE_INTERVAL_SECONDS = 3600
+
+
+async def _purge_loop():
+    while True:
+        try:
+            deleted = await asyncio.to_thread(run_purge_once)
+            if deleted:
+                logger.info("Đã xóa %s video quá hạn lưu", deleted)
+        except Exception:
+            logger.exception("Lỗi khi dọn video quá hạn")
+        await asyncio.sleep(PURGE_INTERVAL_SECONDS)
 
 
 @asynccontextmanager
@@ -23,7 +40,9 @@ async def lifespan(app: FastAPI):
             time.sleep(2)
     else:
         raise RuntimeError(f"Không kết nối được database: {last_error}")
+    purge_task = asyncio.create_task(_purge_loop())
     yield
+    purge_task.cancel()
     engine.dispose()
 
 

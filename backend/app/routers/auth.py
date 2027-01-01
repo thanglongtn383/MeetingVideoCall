@@ -60,6 +60,7 @@ def auth_options(db: Session = Depends(get_db)):
         require_registration_approval=current["require_registration_approval"],
         company_name=current["company_name"],
         recording_enabled=current["recording_enabled"],
+        recording_retention_days=current["recording_retention_days"],
     )
 
 

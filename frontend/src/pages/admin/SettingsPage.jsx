@@ -42,6 +42,7 @@ export default function SettingsPage() {
           login_max_failures: Number(form.login_max_failures),
           login_lock_minutes: Number(form.login_lock_minutes),
           recording_enabled: form.recording_enabled,
+          recording_retention_days: Number(form.recording_retention_days),
         },
       });
       setForm(saved);
@@ -50,6 +51,18 @@ export default function SettingsPage() {
       setError(err.message);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function purge() {
+    if (!window.confirm("Xóa ngay toàn bộ video đã quá số ngày lưu đã cài đặt? Hành động này không thể hoàn tác.")) return;
+    setError("");
+    setNotice("");
+    try {
+      const result = await api("/admin/recordings/purge", { method: "POST" });
+      setNotice(`Đã xóa ${result.deleted} video quá hạn.`);
+    } catch (err) {
+      setError(err.message);
     }
   }
 
@@ -101,10 +114,27 @@ export default function SettingsPage() {
 
       <h2>Ghi hình</h2>
       <Switch
-        label="Cho phép trưởng phòng / người tổ chức ghi hình cuộc họp"
+        label="Cho phép mọi thành viên ghi hình cuộc họp và quay màn hình"
         checked={form.recording_enabled}
         onChange={(v) => update("recording_enabled", v)}
       />
+      <label>
+        Tự động xóa video đã lưu sau (ngày)
+        <input
+          type="number"
+          min={0}
+          max={3650}
+          value={form.recording_retention_days}
+          onChange={(e) => update("recording_retention_days", e.target.value)}
+          required
+        />
+        <span className="muted">Nhập 0 để giữ video mãi mãi. Hệ thống tự kiểm tra và xóa mỗi giờ.</span>
+      </label>
+      <div className="row">
+        <button type="button" className="ghost" onClick={purge}>
+          Xóa ngay video quá hạn
+        </button>
+      </div>
 
       {error && <div className="error">{error}</div>}
       {notice && <div className="notice-inline">{notice}</div>}

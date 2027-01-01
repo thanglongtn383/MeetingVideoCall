@@ -1,17 +1,16 @@
 import os
 import secrets
 from datetime import datetime, timezone
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import FileResponse
-from sqlalchemy import and_, or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
-from app.config import settings
 from app.database import get_db
 from app.deps import get_current_user
-from app.models import Meeting, MeetingInvite, Recording, User
+from app.models import Recording, User
+from app.recording_service import file_path
 from app.routers.meetings import can_access, get_meeting_or_404
 from app.schemas import (
     RecordingChunkOut,
@@ -30,16 +29,6 @@ MEETING_KIND = "meeting"
 SCREEN_KIND = "screen"
 
 
-def _storage_dir() -> Path:
-    path = Path(settings.recordings_path)
-    path.mkdir(parents=True, exist_ok=True)
-    return path
-
-
-def _file_path(recording: Recording) -> Path:
-    return _storage_dir() / recording.file_name
-
-
 def _load(db: Session, recording_id: int) -> Recording:
     recording = db.scalar(select(Recording).options(*RECORDING_OPTIONS).where(Recording.id == recording_id))
     if recording is None:
@@ -47,18 +36,17 @@ def _load(db: Session, recording_id: int) -> Recording:
     return recording
 
 
-def _can_view(db: Session, recording: Recording, user: User) -> bool:
-    if recording.kind == SCREEN_KIND:
-        return recording.started_by == user.id
-    if user.is_admin or recording.started_by == user.id or recording.meeting.host_id == user.id:
-        return True
-    return can_access(db, recording.meeting, user)
+def _ensure_enabled(db: Session) -> None:
+    if not get_settings(db)["recording_enabled"]:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Quản trị viên đã tắt tính năng ghi hình")
 
 
-def _can_delete(recording: Recording, user: User) -> bool:
-    if recording.kind == SCREEN_KIND:
-        return recording.started_by == user.id
-    return user.is_admin or recording.started_by == user.id or recording.meeting.host_id == user.id
+def _create(db: Session, recording: Recording) -> Recording:
+    db.add(recording)
+    db.commit()
+    db.refresh(recording)
+    file_path(recording).touch()
+    return recording
 
 
 @router.post("/meetings/{code}/recordings", response_model=RecordingStartOut, status_code=status.HTTP_201_CREATED)
@@ -68,32 +56,33 @@ def start_recording(
     db: Session = Depends(get_db),
 ):
     meeting = get_meeting_or_404(db, code)
-    if meeting.host_id != me.id:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Chỉ người tổ chức mới được ghi hình")
-    if not get_settings(db)["recording_enabled"]:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Quản trị viên đã tắt tính năng ghi hình")
+    if not can_access(db, meeting, me):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Bạn không có quyền ghi hình cuộc họp này")
+    _ensure_enabled(db)
     if not meeting.is_active:
         raise HTTPException(status.HTTP_410_GONE, "Cuộc họp đã kết thúc")
     running = db.scalar(
-        select(Recording.id).where(Recording.meeting_id == meeting.id, Recording.status == "recording")
+        select(Recording.id).where(
+            Recording.meeting_id == meeting.id,
+            Recording.started_by == me.id,
+            Recording.status == "recording",
+        )
     )
     if running is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Cuộc họp đang được ghi hình")
+        raise HTTPException(status.HTTP_409_CONFLICT, "Bạn đang ghi hình cuộc họp này")
 
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-    file_name = f"{meeting.code}-{stamp}-{secrets.token_hex(3)}.webm"
-    recording = Recording(
-        kind=MEETING_KIND,
-        meeting_id=meeting.id,
-        title=meeting.title,
-        file_name=file_name,
-        status="recording",
-        started_by=me.id,
+    recording = _create(
+        db,
+        Recording(
+            kind=MEETING_KIND,
+            meeting_id=meeting.id,
+            title=meeting.title,
+            file_name=f"{meeting.code}-{stamp}-u{me.id}-{secrets.token_hex(3)}.webm",
+            status="recording",
+            started_by=me.id,
+        ),
     )
-    db.add(recording)
-    db.commit()
-    db.refresh(recording)
-    _file_path(recording).touch()
     return RecordingStartOut(id=recording.id, status=recording.status)
 
 
@@ -103,9 +92,7 @@ def start_screen_recording(
     me: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    if not get_settings(db)["recording_enabled"]:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Quản trị viên đã tắt tính năng ghi hình")
-
+    _ensure_enabled(db)
     now = datetime.now(timezone.utc)
     stale = db.scalars(
         select(Recording).where(
@@ -118,20 +105,17 @@ def start_screen_recording(
         item.status = "interrupted"
         item.ended_at = now
 
-    title = payload.title.strip() or "Quay màn hình"
-    file_name = f"screen-{me.id}-{now.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}.webm"
-    recording = Recording(
-        kind=SCREEN_KIND,
-        meeting_id=None,
-        title=title,
-        file_name=file_name,
-        status="recording",
-        started_by=me.id,
+    recording = _create(
+        db,
+        Recording(
+            kind=SCREEN_KIND,
+            meeting_id=None,
+            title=payload.title.strip() or "Quay màn hình",
+            file_name=f"screen-{me.id}-{now.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}.webm",
+            status="recording",
+            started_by=me.id,
+        ),
     )
-    db.add(recording)
-    db.commit()
-    db.refresh(recording)
-    _file_path(recording).touch()
     return RecordingStartOut(id=recording.id, status=recording.status)
 
 
@@ -149,7 +133,7 @@ async def upload_chunk(
         raise HTTPException(status.HTTP_409_CONFLICT, "Bản ghi đã kết thúc")
 
     written = 0
-    with open(_file_path(recording), "ab") as target:
+    with open(file_path(recording), "ab") as target:
         async for chunk in request.stream():
             target.write(chunk)
             written += len(chunk)
@@ -179,36 +163,22 @@ def stop_recording(
 
 @router.get("/recordings", response_model=list[RecordingOut])
 def list_recordings(me: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    own_screen = and_(Recording.kind == SCREEN_KIND, Recording.started_by == me.id)
-    if me.is_admin:
-        visible = or_(own_screen, Recording.kind == MEETING_KIND)
-    else:
-        invited = select(MeetingInvite.meeting_id).where(MeetingInvite.user_id == me.id)
-        meeting_visible = and_(
-            Recording.kind == MEETING_KIND,
-            or_(
-                Recording.started_by == me.id,
-                Meeting.host_id == me.id,
-                Recording.meeting_id.in_(invited),
-            ),
-        )
-        visible = or_(own_screen, meeting_visible)
-    query = (
+    rows = db.scalars(
         select(Recording)
         .options(*RECORDING_OPTIONS)
-        .outerjoin(Meeting, Meeting.id == Recording.meeting_id)
-        .where(visible)
-    )
-    rows = db.scalars(query.order_by(Recording.started_at.desc()).limit(300)).all()
+        .where(Recording.started_by == me.id)
+        .order_by(Recording.started_at.desc())
+        .limit(300)
+    ).all()
     return [recording_out(r) for r in rows]
 
 
 @router.get("/recordings/{recording_id}/file")
 def download_recording(recording_id: int, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
     recording = _load(db, recording_id)
-    if not _can_view(db, recording, me):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Bạn không có quyền xem bản ghi này")
-    path = _file_path(recording)
+    if recording.started_by != me.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Chỉ người quay mới được xem hoặc tải video này")
+    path = file_path(recording)
     if not path.exists():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "File ghi hình không còn trên máy chủ")
     return FileResponse(path, media_type="video/webm", filename=f"{recording.title}.webm")
@@ -217,11 +187,11 @@ def download_recording(recording_id: int, me: User = Depends(get_current_user), 
 @router.delete("/recordings/{recording_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_recording(recording_id: int, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
     recording = _load(db, recording_id)
-    if not _can_delete(recording, me):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Bạn không có quyền xóa bản ghi này")
+    if recording.started_by != me.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Chỉ người quay mới được xóa video này")
     if recording.status == "recording":
         raise HTTPException(status.HTTP_409_CONFLICT, "Hãy dừng ghi hình trước khi xóa")
-    path = _file_path(recording)
+    path = file_path(recording)
     if path.exists():
         os.remove(path)
     db.delete(recording)

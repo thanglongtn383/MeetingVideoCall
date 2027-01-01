@@ -18,6 +18,8 @@ import { isSelfCamera, keyOf, trackLabel } from "../lib/tracks.js";
 import Chat from "../components/Chat.jsx";
 import Participants from "../components/Participants.jsx";
 import AccessWaiter from "../components/AccessWaiter.jsx";
+import Elapsed from "../components/Elapsed.jsx";
+import { formatClockTime } from "../lib/format.js";
 
 const ROOM_OPTIONS = { adaptiveStream: true, dynacast: true };
 
@@ -215,11 +217,12 @@ function RoomLayout({ meeting, isHost, recordingEnabled }) {
   const [fullscreen, setFullscreen] = useState(false);
   const layoutRef = useRef(null);
   const [recording, setRecording] = useState(false);
+  const [recordingSince, setRecordingSince] = useState(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const recorderRef = useRef(null);
   const sessionRef = useRef(null);
-  const canRecord = isHost && recordingEnabled && recordingSupported();
+  const canRecord = recordingEnabled && recordingSupported();
 
   const selfCamera = tracks.find(isSelfCamera);
   const visibleTracks = tracks.filter((t) => !hidden.has(keyOf(t)));
@@ -290,7 +293,8 @@ function RoomLayout({ meeting, isHost, recordingEnabled }) {
       recorderRef.current = recorder;
       sessionRef.current = { id: rec.id, startedAt: Date.now() };
       setRecording(true);
-      setNotice("Đang ghi hình cuộc họp.");
+      setRecordingSince(sessionRef.current.startedAt);
+      setNotice("Đang ghi hình cuộc họp. Video chỉ mình bạn xem và tải về được.");
     } catch (err) {
       if (rec) await closeRecording(rec.id, 0);
       setNotice(err.message);
@@ -311,6 +315,7 @@ function RoomLayout({ meeting, isHost, recordingEnabled }) {
     recorderRef.current = null;
     sessionRef.current = null;
     setRecording(false);
+    setRecordingSince(null);
     if (!recorder || !session) return;
     await recorder.stop();
     const duration = Math.round((Date.now() - session.startedAt) / 1000);
@@ -370,9 +375,15 @@ function RoomLayout({ meeting, isHost, recordingEnabled }) {
       <div className="room-toolbar">
         <strong>{meeting.title}</strong>
         <span className="muted">Mã: {meeting.code}</span>
+        {meeting.started_at && (
+          <span className="muted room-started">
+            <span className="room-started-label">Bắt đầu </span>
+            {formatClockTime(meeting.started_at)}
+          </span>
+        )}
         {recording && (
           <span className="rec-badge">
-            <Circle size={10} fill="currentColor" /> REC
+            <Circle size={10} fill="currentColor" /> REC <Elapsed since={recordingSince} />
           </span>
         )}
         {notice && <span className="notice-inline">{notice}</span>}
@@ -484,7 +495,7 @@ function RoomLayout({ meeting, isHost, recordingEnabled }) {
         {canRecord && (
           <CtrlButton
             icon={Circle}
-            label={recording ? "Dừng ghi" : "Ghi hình"}
+            label={recording ? "Dừng ghi" : "Ghi cuộc họp"}
             variant={recording ? "rec" : ""}
             pressed={recording}
             disabled={busy}

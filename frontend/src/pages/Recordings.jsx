@@ -4,6 +4,7 @@ import { api, apiBlob, apiUploadBlob } from "../lib/api.js";
 import { formatDateTime, formatDuration, formatSize } from "../lib/format.js";
 import { screenRecordingSupported, startScreenRecording } from "../lib/screenRecorder.js";
 import Modal from "../components/Modal.jsx";
+import Elapsed from "../components/Elapsed.jsx";
 
 const STATUS_TEXT = {
   recording: "Đang ghi",
@@ -23,7 +24,9 @@ export default function Recordings() {
   const [playing, setPlaying] = useState(null);
   const [screenTitle, setScreenTitle] = useState("");
   const [screenActive, setScreenActive] = useState(false);
+  const [screenSince, setScreenSince] = useState(null);
   const [screenBusy, setScreenBusy] = useState(false);
+  const [retentionDays, setRetentionDays] = useState(0);
   const controllerRef = useRef(null);
   const sessionRef = useRef(null);
 
@@ -35,6 +38,9 @@ export default function Recordings() {
 
   useEffect(() => {
     load();
+    api("/auth/options")
+      .then((options) => setRetentionDays(options.recording_retention_days || 0))
+      .catch(() => {});
   }, [load]);
 
   const hasLive = rows.some((r) => r.status === "recording");
@@ -79,6 +85,7 @@ export default function Recordings() {
       controllerRef.current = controller;
       sessionRef.current = { id: rec.id, startedAt: Date.now() };
       setScreenActive(true);
+      setScreenSince(sessionRef.current.startedAt);
       setNotice("Đang quay màn hình. Không đóng hoặc chuyển trang này khi chưa bấm dừng.");
       load();
     } catch (err) {
@@ -94,6 +101,7 @@ export default function Recordings() {
     controllerRef.current = null;
     sessionRef.current = null;
     setScreenActive(false);
+    setScreenSince(null);
     if (!controller || !session) return;
     setScreenBusy(true);
     try {
@@ -164,7 +172,7 @@ export default function Recordings() {
           <h2>Quay màn hình của bạn</h2>
         </div>
         <p className="muted">
-          Ai cũng có thể quay màn hình của mình và lưu thành video. Video chỉ mình bạn xem và xóa được.
+          Ai cũng có thể quay màn hình của mình và lưu thành video. Video chỉ mình bạn xem và tải về được.
         </p>
         {supported ? (
           <div className="row">
@@ -180,7 +188,7 @@ export default function Recordings() {
             {screenActive ? (
               <>
                 <span className="rec-badge">
-                  <Circle size={10} fill="currentColor" /> REC
+                  <Circle size={10} fill="currentColor" /> REC <Elapsed since={screenSince} />
                 </span>
                 <button className="danger" onClick={finishScreen} disabled={screenBusy}>
                   <Square size={14} /> Dừng và lưu
@@ -210,6 +218,9 @@ export default function Recordings() {
             <RefreshCw size={15} /> Làm mới
           </button>
         </div>
+        {retentionDays > 0 && (
+          <p className="muted">Video tự động bị xóa sau {retentionDays} ngày kể từ lúc quay.</p>
+        )}
         <div className="table-scroll">
           <table className="data-table">
             <thead>
@@ -217,7 +228,6 @@ export default function Recordings() {
                 <th>Tiêu đề</th>
                 <th>Loại</th>
                 <th>Mã phòng</th>
-                <th>Người ghi</th>
                 <th>Bắt đầu</th>
                 <th>Thời lượng</th>
                 <th>Dung lượng</th>
@@ -231,13 +241,18 @@ export default function Recordings() {
                   <td data-label="Tiêu đề">{r.title}</td>
                   <td data-label="Loại">{KIND_TEXT[r.kind] || r.kind}</td>
                   <td data-label="Mã phòng">{r.meeting_code ?? "—"}</td>
-                  <td data-label="Người ghi">{r.started_by_name}</td>
                   <td data-label="Bắt đầu">{formatDateTime(r.started_at)}</td>
                   <td data-label="Thời lượng">{formatDuration(r.duration_seconds)}</td>
                   <td data-label="Dung lượng">{formatSize(r.size_bytes)}</td>
                   <td data-label="Trạng thái">
                     <span className={`badge ${r.status === "finished" ? "ok" : r.status === "recording" ? "live" : "warn"}`}>
                       {STATUS_TEXT[r.status] || r.status}
+                      {r.status === "recording" && (
+                        <>
+                          {" · "}
+                          <Elapsed since={r.started_at} />
+                        </>
+                      )}
                     </span>
                   </td>
                   <td data-label="Thao tác">
@@ -269,8 +284,8 @@ export default function Recordings() {
               ))}
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="muted">
-                    Chưa có video nào. Bấm "Bắt đầu quay màn hình" ở trên để lưu video màn hình của bạn.
+                  <td colSpan={8} className="muted">
+                    Chưa có video nào. Bấm "Bắt đầu quay màn hình" ở trên, hoặc bấm "Ghi cuộc họp" trong phòng họp.
                   </td>
                 </tr>
               )}

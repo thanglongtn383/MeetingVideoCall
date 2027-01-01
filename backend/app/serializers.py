@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from app.models import JoinRequest, Meeting, Recording, User
 from app.schemas import (
     AdminUserOut,
@@ -8,6 +10,12 @@ from app.schemas import (
     UserMeOut,
     UserOut,
 )
+
+
+def as_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
 def me_out(user: User) -> UserMeOut:
@@ -44,11 +52,12 @@ def meeting_out(meeting: Meeting) -> MeetingOut:
         code=meeting.code,
         title=meeting.title,
         host=UserOut.model_validate(meeting.host),
-        scheduled_start=meeting.scheduled_start,
+        scheduled_start=as_utc(meeting.scheduled_start),
         is_direct=meeting.is_direct,
         is_active=meeting.is_active,
-        created_at=meeting.created_at,
-        ended_at=meeting.ended_at,
+        created_at=as_utc(meeting.created_at),
+        started_at=as_utc(meeting.started_at),
+        ended_at=as_utc(meeting.ended_at),
         invitees=[UserOut.model_validate(invite.user) for invite in meeting.invites],
     )
 
@@ -63,8 +72,8 @@ def recording_out(recording: Recording) -> RecordingOut:
         file_name=recording.file_name,
         status=recording.status,
         started_by_name=recording.starter.display_name,
-        started_at=recording.started_at,
-        ended_at=recording.ended_at,
+        started_at=as_utc(recording.started_at),
+        ended_at=as_utc(recording.ended_at),
         size_bytes=recording.size_bytes or 0,
         duration_seconds=recording.duration_seconds or 0,
     )

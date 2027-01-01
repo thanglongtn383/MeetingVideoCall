@@ -200,6 +200,10 @@ def join_meeting(code: str, me: User = Depends(get_current_user), db: Session = 
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Bạn không được mời vào cuộc họp này")
     is_host = meeting.host_id == me.id
 
+    if meeting.started_at is None:
+        meeting.started_at = datetime.now(timezone.utc)
+        db.commit()
+
     open_row = db.scalar(
         select(MeetingParticipant.id).where(
             MeetingParticipant.meeting_id == meeting.id,

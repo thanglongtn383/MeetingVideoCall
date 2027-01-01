@@ -102,7 +102,10 @@ export default function Layout() {
     <div className="app">
       <header className="topbar">
         <Link to="/" className="brand">
-          MeetHub
+          <span className="brand-mark">
+            <Video size={16} />
+          </span>
+          <span>MeetHub</span>
         </Link>
         <nav className="nav">
           {navItems.map(({ to, label, icon: Icon, end }) => (
@@ -119,7 +122,10 @@ export default function Layout() {
           )}
         </nav>
         <div className="userbox">
-          <span>{user?.display_name}</span>
+          <span className="avatar" aria-hidden="true">
+            {(user?.display_name || "?").trim().charAt(0).toUpperCase()}
+          </span>
+          <span className="userbox-name">{user?.display_name}</span>
           <button
             className="ghost icon-only"
             title="Đăng xuất"

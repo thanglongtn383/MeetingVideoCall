@@ -22,6 +22,7 @@ from app.schemas import (
     SettingsIn,
     SettingsOut,
 )
+from app.recording_service import purge_expired_recordings
 from app.security import hash_password
 from app.serializers import admin_user_out
 from app.settings_service import get_settings, update_settings
@@ -149,6 +150,11 @@ def read_settings(admin: User = Depends(get_admin_user), db: Session = Depends(g
 def write_settings(payload: SettingsIn, admin: User = Depends(get_admin_user), db: Session = Depends(get_db)):
     changes = payload.model_dump(exclude_unset=True)
     return SettingsOut(**update_settings(db, changes))
+
+
+@router.post("/recordings/purge")
+def purge_recordings(admin: User = Depends(get_admin_user), db: Session = Depends(get_db)):
+    return {"deleted": purge_expired_recordings(db)}
 
 
 @router.get("/org", response_model=list[OrgUnitOut])

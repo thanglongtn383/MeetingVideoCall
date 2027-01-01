@@ -1548,6 +1548,10 @@ select {
     padding: 6px 8px;
   }
 
+  .room-toolbar .room-started-label {
+    display: none;
+  }
+
   .focus-select {
     max-width: 96px;
     font-size: 12px;
