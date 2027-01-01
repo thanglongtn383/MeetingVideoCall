@@ -27,7 +27,9 @@ Stack: FastAPI, SQL Server, React + Vite, LiveKit (SFU). Ghi hình chạy ngay t
 
 ### Ghi hình và video đã lưu
 - Người tổ chức bấm "Ghi hình" để bắt đầu. Trình duyệt gửi từng đoạn 5 giây lên máy chủ và ghép thành một file webm.
-- Mục "Video đã lưu" liệt kê các bản ghi. Người tổ chức, người được mời và quản trị viên xem được. Người bắt đầu ghi hoặc quản trị viên mới được xóa.
+- Mục "Video đã lưu" liệt kê các bản ghi cuộc họp. Người tổ chức, người được mời và quản trị viên xem được. Người bắt đầu ghi hoặc quản trị viên mới được xóa.
+- Ai cũng có thể bấm "Bắt đầu quay màn hình" trong mục "Video đã lưu" để quay màn hình của mình. Video này chỉ người quay xem và xóa được, kể cả quản trị viên cũng không xem được. Cần bật tính năng ghi hình trong cấu hình hệ thống.
+- Bấm quay màn hình mới khi đang có bản quay dở sẽ đánh dấu bản cũ là "Bị gián đoạn".
 - Ghi hình dừng khi người ghi rời phòng, kết thúc cuộc họp hoặc đóng trang. Bản ghi đang chạy khi cuộc họp kết thúc được đánh dấu "Bị gián đoạn".
 
 ### Quản trị

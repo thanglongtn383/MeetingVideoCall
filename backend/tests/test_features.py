@@ -326,6 +326,59 @@ def test_ending_meeting_marks_running_recording_interrupted(client, make_user):
     assert rows[0]["status"] == "interrupted"
 
 
+def test_screen_recording_is_visible_only_to_its_owner(client, make_user, make_admin):
+    alice = make_user("alice")
+    bob = make_user("bob")
+    admin = make_admin()
+    start = client.post("/api/screen-recordings", json={"title": "Demo màn hình"}, headers=alice["headers"])
+    assert start.status_code == 201
+    recording_id = start.json()["id"]
+    assert client.post(f"/api/recordings/{recording_id}/chunks", content=b"abc", headers=alice["headers"]).status_code == 200
+    stop = client.post(f"/api/recordings/{recording_id}/stop", json={"duration_seconds": 5}, headers=alice["headers"])
+    assert stop.status_code == 200
+
+    own = client.get("/api/recordings", headers=alice["headers"]).json()
+    assert [r["id"] for r in own] == [recording_id]
+    assert own[0]["kind"] == "screen"
+    assert own[0]["meeting_code"] is None
+    assert own[0]["title"] == "Demo màn hình"
+    assert client.get("/api/recordings", headers=bob["headers"]).json() == []
+    assert client.get("/api/recordings", headers=admin["headers"]).json() == []
+
+    assert client.get(f"/api/recordings/{recording_id}/file", headers=alice["headers"]).content == b"abc"
+    assert client.get(f"/api/recordings/{recording_id}/file", headers=bob["headers"]).status_code == 403
+    assert client.get(f"/api/recordings/{recording_id}/file", headers=admin["headers"]).status_code == 403
+    assert client.delete(f"/api/recordings/{recording_id}", headers=admin["headers"]).status_code == 403
+    assert client.delete(f"/api/recordings/{recording_id}", headers=alice["headers"]).status_code == 204
+
+
+def test_screen_recording_ignores_meeting_visibility(client, make_user):
+    alice = make_user("alice")
+    bob = make_user("bob")
+    create_meeting(client, alice, invitee_ids=[bob["id"]])
+    recording_id = client.post("/api/screen-recordings", json={}, headers=bob["headers"]).json()["id"]
+    client.post(f"/api/recordings/{recording_id}/stop", json={"duration_seconds": 1}, headers=bob["headers"])
+
+    assert [r["id"] for r in client.get("/api/recordings", headers=alice["headers"]).json()] == []
+    assert client.get(f"/api/recordings/{recording_id}/file", headers=alice["headers"]).status_code == 403
+
+
+def test_screen_recording_respects_admin_switch(client, make_user, make_admin):
+    alice = make_user("alice")
+    admin = make_admin()
+    client.put("/api/admin/settings", json={"recording_enabled": False}, headers=admin["headers"])
+    response = client.post("/api/screen-recordings", json={"title": "x"}, headers=alice["headers"])
+    assert response.status_code == 403
+
+
+def test_new_screen_recording_closes_stale_one(client, make_user):
+    alice = make_user("alice")
+    first = client.post("/api/screen-recordings", json={}, headers=alice["headers"]).json()["id"]
+    second = client.post("/api/screen-recordings", json={}, headers=alice["headers"]).json()["id"]
+    rows = {r["id"]: (r["status"], r["title"]) for r in client.get("/api/recordings", headers=alice["headers"]).json()}
+    assert rows == {first: ("interrupted", "Quay màn hình"), second: ("recording", "Quay màn hình")}
+
+
 def test_call_log_records_participants(client, make_user, make_admin):
     alice = make_user("alice")
     bob = make_user("bob")

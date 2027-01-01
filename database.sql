@@ -153,7 +153,8 @@ GO
 IF OBJECT_ID(N'dbo.recordings', N'U') IS NULL
 CREATE TABLE dbo.recordings (
     id INT IDENTITY(1,1) NOT NULL,
-    meeting_id INT NOT NULL,
+    kind VARCHAR(10) NOT NULL CONSTRAINT df_recordings_kind DEFAULT ('meeting'),
+    meeting_id INT NULL,
     title NVARCHAR(200) NOT NULL,
     file_name VARCHAR(255) NOT NULL,
     status VARCHAR(20) NOT NULL CONSTRAINT df_recordings_status DEFAULT ('recording'),
@@ -196,6 +197,14 @@ GO
 
 IF COL_LENGTH(N'dbo.recordings', N'egress_id') IS NOT NULL
     ALTER TABLE dbo.recordings DROP COLUMN egress_id;
+GO
+
+IF COL_LENGTH(N'dbo.recordings', N'kind') IS NULL
+    ALTER TABLE dbo.recordings ADD kind VARCHAR(10) NOT NULL CONSTRAINT df_recordings_kind DEFAULT ('meeting');
+GO
+
+IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.recordings') AND name = N'meeting_id' AND is_nullable = 0)
+    ALTER TABLE dbo.recordings ALTER COLUMN meeting_id INT NULL;
 GO
 
 IF OBJECT_ID(N'dbo.chat_messages', N'U') IS NULL

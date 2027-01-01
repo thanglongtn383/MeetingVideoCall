@@ -1031,10 +1031,6 @@ select {
   min-height: 0;
 }
 
-.stage > * {
-  width: 100%;
-  height: 100%;
-}
 
 .call-controls {
   flex: none;
@@ -1252,5 +1248,264 @@ select {
   .data-table td:not([data-label]) {
     display: block;
     text-align: left;
+  }
+}
+
+.stage {
+  position: relative;
+}
+
+.stage-main {
+  position: absolute;
+  inset: 0;
+}
+
+.stage-main > *,
+.self-view > * {
+  width: 100%;
+  height: 100%;
+}
+
+.self-view {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  width: 220px;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 2px solid var(--border);
+  background: #111;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  z-index: 5;
+}
+
+.stage-audio {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 10;
+}
+
+.media-btn.rec {
+  background: rgba(229, 72, 77, 0.18);
+  border-color: rgba(229, 72, 77, 0.55);
+  color: #ffb3b6;
+}
+
+.media-btn.end {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+
+.media-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.participants > p.muted {
+  margin: 0 0 8px;
+}
+
+.pick-row {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.pick-row input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  flex: none;
+}
+
+.pick-self {
+  width: 18px;
+  text-align: center;
+  color: #5fd38d;
+  flex: none;
+}
+
+.pick-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.participant-item {
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.participant-item .pick-row {
+  flex: 1;
+}
+
+@media (max-width: 640px) {
+  .app:has(.room-layout) > .topbar,
+  .app:has(.room-layout) > .nav {
+    display: none;
+  }
+
+  .app:has(.room-layout) .content {
+    padding: 0;
+  }
+
+  .room {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+  }
+
+  .room-inner,
+  .room-layout {
+    height: 100%;
+  }
+
+  .room-layout {
+    gap: 0;
+  }
+
+  .room-toolbar {
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+    border-top: 0;
+    overflow: hidden;
+  }
+
+  .room-toolbar > strong {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .room-toolbar .muted,
+  .room-toolbar .notice-inline {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+    font-size: 12px;
+  }
+
+  .room-body {
+    position: relative;
+    gap: 0;
+  }
+
+  .video-area {
+    gap: 0;
+  }
+
+  .stage {
+    border-radius: 0;
+  }
+
+  .self-view {
+    width: 112px;
+    right: 8px;
+    bottom: 8px;
+    border-radius: 8px;
+  }
+
+  .side {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    z-index: 20;
+    width: auto;
+    max-height: 62%;
+    padding: 8px;
+    overflow: hidden;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  }
+
+  .side .chat {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 0;
+  }
+
+  .participants {
+    max-height: 40%;
+    padding: 10px;
+    flex: none;
+  }
+
+  .call-controls {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+  }
+
+  .media-btn {
+    flex: none;
+    width: 42px;
+    height: 42px;
+    min-height: 42px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 50%;
+  }
+
+  .media-btn .btn-label {
+    display: none;
+  }
+
+  .self-view,
+  .stage-audio {
+    max-width: 40%;
+  }
+}
+
+@media (max-width: 640px) {
+  .video-area > .stage {
+    flex: 1 1 auto;
+    height: auto;
+    max-height: none;
+    min-height: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .room-body {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .video-area {
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 0;
   }
 }

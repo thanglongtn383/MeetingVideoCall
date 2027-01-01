@@ -200,8 +200,9 @@ class JoinRequestOut(BaseModel):
 
 class RecordingOut(BaseModel):
     id: int
-    meeting_id: int
-    meeting_code: str
+    kind: str
+    meeting_id: int | None
+    meeting_code: str | None
     title: str
     file_name: str
     status: str
@@ -210,6 +211,10 @@ class RecordingOut(BaseModel):
     ended_at: datetime | None
     size_bytes: int
     duration_seconds: int
+
+
+class ScreenRecordingIn(BaseModel):
+    title: str = Field(default="", max_length=200)
 
 
 class RecordingStartOut(BaseModel):

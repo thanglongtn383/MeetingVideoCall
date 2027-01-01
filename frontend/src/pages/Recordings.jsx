@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
-import { Download, Play, RefreshCw, Trash2 } from "lucide-react";
-import { api, apiBlob } from "../lib/api.js";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Circle, Download, MonitorUp, Play, RefreshCw, Square, Trash2 } from "lucide-react";
+import { api, apiBlob, apiUploadBlob } from "../lib/api.js";
 import { formatDateTime, formatDuration, formatSize } from "../lib/format.js";
+import { screenRecordingSupported, startScreenRecording } from "../lib/screenRecorder.js";
 import Modal from "../components/Modal.jsx";
 
 const STATUS_TEXT = {
@@ -10,11 +11,21 @@ const STATUS_TEXT = {
   interrupted: "Bị gián đoạn",
 };
 
+const KIND_TEXT = {
+  screen: "Màn hình",
+  meeting: "Cuộc họp",
+};
+
 export default function Recordings() {
   const [rows, setRows] = useState([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [playing, setPlaying] = useState(null);
+  const [screenTitle, setScreenTitle] = useState("");
+  const [screenActive, setScreenActive] = useState(false);
+  const [screenBusy, setScreenBusy] = useState(false);
+  const controllerRef = useRef(null);
+  const sessionRef = useRef(null);
 
   const load = useCallback(() => {
     api("/recordings")
@@ -38,6 +49,71 @@ export default function Recordings() {
       if (playing?.url) URL.revokeObjectURL(playing.url);
     };
   }, [playing]);
+
+  async function startScreen() {
+    setError("");
+    setNotice("");
+    setScreenBusy(true);
+    let resolveId;
+    const idReady = new Promise((resolve) => {
+      resolveId = resolve;
+    });
+    try {
+      const controller = await startScreenRecording({
+        onChunk: async (blob) => {
+          const id = await idReady;
+          await apiUploadBlob(`/recordings/${id}/chunks`, blob);
+        },
+        onError: (err) => setError(`Lỗi ghi hình: ${err.message}`),
+        onEnded: () => finishScreen(),
+      });
+      let rec;
+      try {
+        const title = screenTitle.trim() || `Quay màn hình ${new Date().toLocaleString("vi-VN")}`;
+        rec = await api("/screen-recordings", { method: "POST", body: { title } });
+      } catch (err) {
+        await controller.stop();
+        throw err;
+      }
+      resolveId(rec.id);
+      controllerRef.current = controller;
+      sessionRef.current = { id: rec.id, startedAt: Date.now() };
+      setScreenActive(true);
+      setNotice("Đang quay màn hình. Không đóng hoặc chuyển trang này khi chưa bấm dừng.");
+      load();
+    } catch (err) {
+      setError(err.name === "NotAllowedError" ? "Bạn chưa cho phép chia sẻ màn hình." : err.message);
+    } finally {
+      setScreenBusy(false);
+    }
+  }
+
+  async function finishScreen() {
+    const controller = controllerRef.current;
+    const session = sessionRef.current;
+    controllerRef.current = null;
+    sessionRef.current = null;
+    setScreenActive(false);
+    if (!controller || !session) return;
+    setScreenBusy(true);
+    try {
+      await controller.stop();
+      const duration = Math.round((Date.now() - session.startedAt) / 1000);
+      await api(`/recordings/${session.id}/stop`, { method: "POST", body: { duration_seconds: duration } });
+      setNotice("Đã lưu video quay màn hình. Chỉ bạn mới xem và xóa được video này.");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setScreenBusy(false);
+      load();
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      finishScreen();
+    };
+  }, []);
 
   async function view(rec) {
     setError("");
@@ -79,8 +155,54 @@ export default function Recordings() {
     }
   }
 
+  const supported = screenRecordingSupported();
+
   return (
     <div className="stack">
+      <div className="card">
+        <div className="card-head">
+          <h2>Quay màn hình của bạn</h2>
+        </div>
+        <p className="muted">
+          Ai cũng có thể quay màn hình của mình và lưu thành video. Video chỉ mình bạn xem và xóa được.
+        </p>
+        {supported ? (
+          <div className="row">
+            {!screenActive && (
+              <input
+                value={screenTitle}
+                onChange={(e) => setScreenTitle(e.target.value)}
+                placeholder="Tiêu đề video (không bắt buộc)"
+                maxLength={200}
+                disabled={screenBusy}
+              />
+            )}
+            {screenActive ? (
+              <>
+                <span className="rec-badge">
+                  <Circle size={10} fill="currentColor" /> REC
+                </span>
+                <button className="danger" onClick={finishScreen} disabled={screenBusy}>
+                  <Square size={14} /> Dừng và lưu
+                </button>
+              </>
+            ) : (
+              <button onClick={startScreen} disabled={screenBusy}>
+                <MonitorUp size={15} /> Bắt đầu quay màn hình
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="muted">
+            {window.isSecureContext
+              ? "Trình duyệt này không hỗ trợ quay màn hình (thường gặp trên điện thoại). Hãy dùng máy tính với Chrome hoặc Edge."
+              : "Trang đang mở bằng địa chỉ http không an toàn nên không quay được màn hình. Mở bằng localhost hoặc bật cờ unsafely-treat-insecure-origin-as-secure theo OFFLINE.md."}
+          </div>
+        )}
+        {error && <div className="error">{error}</div>}
+        {notice && <div className="notice-inline">{notice}</div>}
+      </div>
+
       <div className="card">
         <div className="card-head">
           <h2>Video đã lưu ({rows.length})</h2>
@@ -88,13 +210,12 @@ export default function Recordings() {
             <RefreshCw size={15} /> Làm mới
           </button>
         </div>
-        {error && <div className="error">{error}</div>}
-        {notice && <div className="notice-inline">{notice}</div>}
         <div className="table-scroll">
           <table className="data-table">
             <thead>
               <tr>
                 <th>Tiêu đề</th>
+                <th>Loại</th>
                 <th>Mã phòng</th>
                 <th>Người ghi</th>
                 <th>Bắt đầu</th>
@@ -108,7 +229,8 @@ export default function Recordings() {
               {rows.map((r) => (
                 <tr key={r.id}>
                   <td data-label="Tiêu đề">{r.title}</td>
-                  <td data-label="Mã phòng">{r.meeting_code}</td>
+                  <td data-label="Loại">{KIND_TEXT[r.kind] || r.kind}</td>
+                  <td data-label="Mã phòng">{r.meeting_code ?? "—"}</td>
                   <td data-label="Người ghi">{r.started_by_name}</td>
                   <td data-label="Bắt đầu">{formatDateTime(r.started_at)}</td>
                   <td data-label="Thời lượng">{formatDuration(r.duration_seconds)}</td>
@@ -147,8 +269,8 @@ export default function Recordings() {
               ))}
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="muted">
-                    Chưa có video nào. Trưởng phòng có thể bấm "Ghi hình" trong phòng họp.
+                  <td colSpan={9} className="muted">
+                    Chưa có video nào. Bấm "Bắt đầu quay màn hình" ở trên để lưu video màn hình của bạn.
                   </td>
                 </tr>
               )}

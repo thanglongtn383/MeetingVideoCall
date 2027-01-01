@@ -56,8 +56,9 @@ def meeting_out(meeting: Meeting) -> MeetingOut:
 def recording_out(recording: Recording) -> RecordingOut:
     return RecordingOut(
         id=recording.id,
+        kind=recording.kind,
         meeting_id=recording.meeting_id,
-        meeting_code=recording.meeting.code,
+        meeting_code=recording.meeting.code if recording.meeting else None,
         title=recording.title,
         file_name=recording.file_name,
         status=recording.status,

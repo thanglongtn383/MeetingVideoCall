@@ -11,7 +11,7 @@ import {
   useRoomContext,
   useTracks,
 } from "@livekit/components-react";
-import { Circle, LogOut, Mic, MicOff, MonitorOff, MonitorUp, Video, VideoOff } from "lucide-react";
+import { Circle, LogOut, Mic, MicOff, MessageSquare, MonitorOff, MonitorUp, PhoneOff, Users, Video, VideoOff } from "lucide-react";
 import { api, apiUploadBlob } from "../lib/api.js";
 import { RoomRecorder, recordingSupported } from "../lib/recorder.js";
 import Chat from "../components/Chat.jsx";
@@ -178,6 +178,23 @@ export default function Room() {
   );
 }
 
+function CtrlButton({ icon: Icon, label, onClick, disabled, variant = "", pressed }) {
+  return (
+    <button
+      type="button"
+      className={`media-btn ${variant}`.trim()}
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={label}
+      title={label}
+      aria-pressed={pressed}
+    >
+      <Icon size={18} />
+      <span className="btn-label">{label}</span>
+    </button>
+  );
+}
+
 function RoomLayout({ meeting, isHost, recordingEnabled }) {
   const room = useRoomContext();
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled, isScreenShareEnabled } = useLocalParticipant();
@@ -188,13 +205,33 @@ function RoomLayout({ meeting, isHost, recordingEnabled }) {
     ],
     { onlySubscribed: false }
   );
-  const [panels, setPanels] = useState({ chat: true, people: true });
+  const [panels, setPanels] = useState(() => {
+    const wide = window.innerWidth > 640;
+    return { chat: wide, people: wide };
+  });
+  const [hidden, setHidden] = useState(() => new Set());
   const [recording, setRecording] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const recorderRef = useRef(null);
   const sessionRef = useRef(null);
   const canRecord = isHost && recordingEnabled && recordingSupported();
+
+  const selfCamera = tracks.find((t) => t.participant.isLocal && t.source === Track.Source.Camera);
+  const selfScreen = tracks.find((t) => t.participant.isLocal && t.source === Track.Source.ScreenShare);
+  const remoteTracks = tracks.filter((t) => !t.participant.isLocal && !hidden.has(t.participant.identity));
+  const alone = remoteTracks.length === 0;
+  const cameraIsMain = alone && !selfScreen && Boolean(selfCamera);
+  const mainTracks = selfScreen ? [selfScreen, ...remoteTracks] : remoteTracks;
+
+  function toggleHidden(identity) {
+    setHidden((current) => {
+      const next = new Set(current);
+      if (next.has(identity)) next.delete(identity);
+      else next.add(identity);
+      return next;
+    });
+  }
 
   async function toggleMedia(kind) {
     setNotice("");
@@ -304,78 +341,101 @@ function RoomLayout({ meeting, isHost, recordingEnabled }) {
       )}
       <div className="room-toolbar">
         <strong>{meeting.title}</strong>
-        <span className="muted">Mã phòng: {meeting.code}</span>
+        <span className="muted">Mã: {meeting.code}</span>
         {recording && (
           <span className="rec-badge">
             <Circle size={10} fill="currentColor" /> REC
           </span>
         )}
         {notice && <span className="notice-inline">{notice}</span>}
-        <div className="spacer" />
-        {canRecord && (
-          <button onClick={toggleRecording} disabled={busy} className={recording ? "danger" : ""}>
-            {recording ? "Dừng ghi hình" : "Ghi hình"}
-          </button>
-        )}
-        <button className="ghost" onClick={() => togglePanel("people")}>
-          {panels.people ? "Ẩn người tham gia" : "Người tham gia"}
-        </button>
-        <button className="ghost" onClick={() => togglePanel("chat")}>
-          {panels.chat ? "Ẩn chat" : "Hiện chat"}
-        </button>
-        {isHost && (
-          <button className="danger" onClick={endMeeting} disabled={busy}>
-            Kết thúc
-          </button>
-        )}
-        <button className="ghost" onClick={leaveRoom} disabled={busy}>
-          <LogOut size={16} /> Rời phòng
-        </button>
       </div>
       <div className="room-body">
         <div className="video-area">
           <div className="stage">
-            <GridLayout tracks={tracks}>
-              <ParticipantTile />
-            </GridLayout>
-          </div>
-          <div className="call-controls">
-            <button
-              type="button"
-              className={isMicrophoneEnabled ? "media-btn" : "media-btn off"}
-              onClick={() => toggleMedia("mic")}
-              aria-pressed={isMicrophoneEnabled}
-            >
-              {isMicrophoneEnabled ? <Mic size={18} /> : <MicOff size={18} />}
-              <span>{isMicrophoneEnabled ? "Tắt micro" : "Bật micro"}</span>
-            </button>
-            <button
-              type="button"
-              className={isCameraEnabled ? "media-btn" : "media-btn off"}
-              onClick={() => toggleMedia("cam")}
-              aria-pressed={isCameraEnabled}
-            >
-              {isCameraEnabled ? <Video size={18} /> : <VideoOff size={18} />}
-              <span>{isCameraEnabled ? "Tắt camera" : "Bật camera"}</span>
-            </button>
-            <button
-              type="button"
-              className={isScreenShareEnabled ? "media-btn on" : "media-btn"}
-              onClick={() => toggleMedia("screen")}
-              aria-pressed={isScreenShareEnabled}
-            >
-              {isScreenShareEnabled ? <MonitorOff size={18} /> : <MonitorUp size={18} />}
-              <span>{isScreenShareEnabled ? "Dừng chia sẻ" : "Chia sẻ màn hình"}</span>
-            </button>
-            <StartAudio label="Bấm để bật âm thanh" />
+            <div className="stage-main">
+              {cameraIsMain ? (
+                <ParticipantTile trackRef={selfCamera} />
+              ) : (
+                <GridLayout tracks={mainTracks}>
+                  <ParticipantTile />
+                </GridLayout>
+              )}
+            </div>
+            {selfCamera && !cameraIsMain && (
+              <div className="self-view">
+                <ParticipantTile trackRef={selfCamera} />
+              </div>
+            )}
+            <div className="stage-audio">
+              <StartAudio label="Bấm để bật âm thanh" />
+            </div>
           </div>
         </div>
         {showSide && (
           <aside className="side">
-            {panels.people && <Participants meetingCode={meeting.code} isHost={isHost} />}
+            {panels.people && (
+              <Participants
+                meetingCode={meeting.code}
+                isHost={isHost}
+                hidden={hidden}
+                onToggleHidden={toggleHidden}
+                onShowAll={() => setHidden(new Set())}
+              />
+            )}
             {panels.chat && <Chat meetingCode={meeting.code} />}
           </aside>
         )}
+      </div>
+      <div className="call-controls">
+        <CtrlButton
+          icon={isMicrophoneEnabled ? Mic : MicOff}
+          label={isMicrophoneEnabled ? "Tắt micro" : "Bật micro"}
+          variant={isMicrophoneEnabled ? "" : "off"}
+          pressed={isMicrophoneEnabled}
+          onClick={() => toggleMedia("mic")}
+        />
+        <CtrlButton
+          icon={isCameraEnabled ? Video : VideoOff}
+          label={isCameraEnabled ? "Tắt camera" : "Bật camera"}
+          variant={isCameraEnabled ? "" : "off"}
+          pressed={isCameraEnabled}
+          onClick={() => toggleMedia("cam")}
+        />
+        <CtrlButton
+          icon={isScreenShareEnabled ? MonitorOff : MonitorUp}
+          label={isScreenShareEnabled ? "Dừng chia sẻ" : "Chia sẻ màn hình"}
+          variant={isScreenShareEnabled ? "on" : ""}
+          pressed={isScreenShareEnabled}
+          onClick={() => toggleMedia("screen")}
+        />
+        <CtrlButton
+          icon={Users}
+          label="Người tham gia"
+          variant={panels.people ? "on" : ""}
+          pressed={panels.people}
+          onClick={() => togglePanel("people")}
+        />
+        <CtrlButton
+          icon={MessageSquare}
+          label="Chat"
+          variant={panels.chat ? "on" : ""}
+          pressed={panels.chat}
+          onClick={() => togglePanel("chat")}
+        />
+        {canRecord && (
+          <CtrlButton
+            icon={Circle}
+            label={recording ? "Dừng ghi" : "Ghi hình"}
+            variant={recording ? "rec" : ""}
+            pressed={recording}
+            disabled={busy}
+            onClick={toggleRecording}
+          />
+        )}
+        {isHost && (
+          <CtrlButton icon={PhoneOff} label="Kết thúc" variant="end" disabled={busy} onClick={endMeeting} />
+        )}
+        <CtrlButton icon={LogOut} label="Rời phòng" disabled={busy} onClick={leaveRoom} />
       </div>
       <RoomAudioRenderer />
     </div>
