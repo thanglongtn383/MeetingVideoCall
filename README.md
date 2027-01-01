@@ -35,7 +35,7 @@ Stack: FastAPI, SQL Server, React + Vite, LiveKit (SFU). Ghi hình chạy ngay t
 - **Tài khoản**: tạo tài khoản, tìm kiếm, sửa thông tin và đơn vị, khóa/mở khóa, cấp quyền quản trị, đặt lại mật khẩu.
 - **Phê duyệt đăng ký**: duyệt hoặc từ chối đăng ký mới.
 - **Cơ cấu tổ chức**: quản lý cây đơn vị và xem thành viên từng đơn vị.
-- **Nhật ký đăng nhập**: lọc theo tài khoản và kết quả, có địa chỉ IP và trình duyệt.
+- **Nhật ký đăng nhập**: xem nhật ký của tất cả tài khoản, lọc theo tài khoản và kết quả, có địa chỉ IP và trình duyệt. Mỗi người dùng tự xem nhật ký của chính mình ở mục Tài khoản.
 - **Nhật ký cuộc gọi**: lọc theo từ khóa và khoảng ngày, xem người tham gia cùng giờ vào và giờ rời phòng.
 
 ## Chạy trên máy (không cần Docker)

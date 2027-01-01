@@ -1,8 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { DisconnectReason } from "livekit-client";
-import { LiveKitRoom, RoomAudioRenderer, VideoConference, useRoomContext } from "@livekit/components-react";
-import { Circle, LogOut } from "lucide-react";
+import { DisconnectReason, Track } from "livekit-client";
+import {
+  GridLayout,
+  LiveKitRoom,
+  ParticipantTile,
+  RoomAudioRenderer,
+  StartAudio,
+  useLocalParticipant,
+  useRoomContext,
+  useTracks,
+} from "@livekit/components-react";
+import { Circle, LogOut, Mic, MicOff, MonitorOff, MonitorUp, Video, VideoOff } from "lucide-react";
 import { api, apiUploadBlob } from "../lib/api.js";
 import { RoomRecorder, recordingSupported } from "../lib/recorder.js";
 import Chat from "../components/Chat.jsx";
@@ -171,6 +180,14 @@ export default function Room() {
 
 function RoomLayout({ meeting, isHost, recordingEnabled }) {
   const room = useRoomContext();
+  const { localParticipant, isMicrophoneEnabled, isCameraEnabled, isScreenShareEnabled } = useLocalParticipant();
+  const tracks = useTracks(
+    [
+      { source: Track.Source.Camera, withPlaceholder: true },
+      { source: Track.Source.ScreenShare, withPlaceholder: false },
+    ],
+    { onlySubscribed: false }
+  );
   const [panels, setPanels] = useState({ chat: true, people: true });
   const [recording, setRecording] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -178,6 +195,17 @@ function RoomLayout({ meeting, isHost, recordingEnabled }) {
   const recorderRef = useRef(null);
   const sessionRef = useRef(null);
   const canRecord = isHost && recordingEnabled && recordingSupported();
+
+  async function toggleMedia(kind) {
+    setNotice("");
+    try {
+      if (kind === "mic") await localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled);
+      if (kind === "cam") await localParticipant.setCameraEnabled(!isCameraEnabled);
+      if (kind === "screen") await localParticipant.setScreenShareEnabled(!isScreenShareEnabled);
+    } catch (err) {
+      setNotice(`Không bật được thiết bị: ${err.message}`);
+    }
+  }
 
   function togglePanel(name) {
     setPanels((current) => ({ ...current, [name]: !current[name] }));
@@ -305,8 +333,42 @@ function RoomLayout({ meeting, isHost, recordingEnabled }) {
         </button>
       </div>
       <div className="room-body">
-        <div className="stage">
-          <VideoConference />
+        <div className="video-area">
+          <div className="stage">
+            <GridLayout tracks={tracks}>
+              <ParticipantTile />
+            </GridLayout>
+          </div>
+          <div className="call-controls">
+            <button
+              type="button"
+              className={isMicrophoneEnabled ? "media-btn" : "media-btn off"}
+              onClick={() => toggleMedia("mic")}
+              aria-pressed={isMicrophoneEnabled}
+            >
+              {isMicrophoneEnabled ? <Mic size={18} /> : <MicOff size={18} />}
+              <span>{isMicrophoneEnabled ? "Tắt micro" : "Bật micro"}</span>
+            </button>
+            <button
+              type="button"
+              className={isCameraEnabled ? "media-btn" : "media-btn off"}
+              onClick={() => toggleMedia("cam")}
+              aria-pressed={isCameraEnabled}
+            >
+              {isCameraEnabled ? <Video size={18} /> : <VideoOff size={18} />}
+              <span>{isCameraEnabled ? "Tắt camera" : "Bật camera"}</span>
+            </button>
+            <button
+              type="button"
+              className={isScreenShareEnabled ? "media-btn on" : "media-btn"}
+              onClick={() => toggleMedia("screen")}
+              aria-pressed={isScreenShareEnabled}
+            >
+              {isScreenShareEnabled ? <MonitorOff size={18} /> : <MonitorUp size={18} />}
+              <span>{isScreenShareEnabled ? "Dừng chia sẻ" : "Chia sẻ màn hình"}</span>
+            </button>
+            <StartAudio label="Bấm để bật âm thanh" />
+          </div>
         </div>
         {showSide && (
           <aside className="side">

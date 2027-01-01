@@ -390,3 +390,18 @@ def test_public_units_list_for_registration(client, unit, make_unit):
     ids = {row["id"] for row in res.json()}
     assert unit in ids and child in ids
     assert all(set(row) >= {"id", "name", "kind", "parent_id"} for row in res.json())
+
+
+def test_user_sees_only_own_login_logs(client, make_user):
+    alice = make_user("alice")
+    bob = make_user("bob")
+    client.post("/api/auth/login", json={"username": "alice", "password": "sai"})
+    client.post("/api/auth/login", json={"username": "bob", "password": PASSWORD})
+
+    mine = client.get("/api/auth/login-logs", headers=alice["headers"])
+    assert mine.status_code == 200
+    rows = mine.json()
+    assert rows and all(row["username"] == "alice" for row in rows)
+    assert [row["success"] for row in rows] == [False, True]
+    bobs = client.get("/api/auth/login-logs", headers=bob["headers"]).json()
+    assert all(row["username"] == "bob" for row in bobs)

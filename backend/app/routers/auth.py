@@ -1,4 +1,4 @@
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -13,6 +13,7 @@ from app.schemas import (
     AuthOptionsOut,
     ChangePasswordIn,
     LoginIn,
+    LoginLogOut,
     PublicUnitOut,
     RegisterIn,
     RegisterOut,
@@ -161,6 +162,22 @@ def login(payload: LoginIn, request: Request, db: Session = Depends(get_db)):
 @router.get("/me", response_model=UserMeOut)
 def me(user: User = Depends(get_current_user)):
     return me_out(user)
+
+
+@router.get("/login-logs", response_model=list[LoginLogOut])
+def my_login_logs(
+    limit: int = Query(50, ge=1, le=200),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    return list(
+        db.scalars(
+            select(LoginLog)
+            .where(LoginLog.user_id == user.id)
+            .order_by(LoginLog.created_at.desc(), LoginLog.id.desc())
+            .limit(limit)
+        ).all()
+    )
 
 
 @router.post("/change-password", status_code=status.HTTP_204_NO_CONTENT)

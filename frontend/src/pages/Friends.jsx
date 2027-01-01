@@ -226,8 +226,8 @@ export default function Friends() {
 
           <ul className="list">
             {visibleMembers.map((m) => (
-              <li key={m.id} className="list-item">
-                <div className="row">
+              <li key={m.id} className="list-item member-item">
+                <div className="member-main">
                   {m.relation === "none" ? (
                     <input
                       type="checkbox"
@@ -250,7 +250,7 @@ export default function Friends() {
                     </div>
                   </div>
                 </div>
-                <div className="row">
+                <div className="member-actions">
                   {m.relation === "none" && (
                     <button className="ghost" onClick={() => sendRequest(m)}>
                       Kết bạn

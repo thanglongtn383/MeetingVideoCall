@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "../lib/auth.jsx";
 import { api } from "../lib/api.js";
+import { formatDateTime } from "../lib/format.js";
 
 const EMPTY_FORM = { current_password: "", new_password: "", confirm: "" };
 
@@ -10,6 +11,14 @@ export default function Account() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [logs, setLogs] = useState([]);
+  const [logsError, setLogsError] = useState("");
+
+  useEffect(() => {
+    api("/auth/login-logs?limit=50")
+      .then(setLogs)
+      .catch((err) => setLogsError(err.message));
+  }, []);
 
   function update(e) {
     setForm({ ...form, [e.target.name]: e.target.value });
@@ -71,6 +80,43 @@ export default function Account() {
           </button>
         </div>
       </form>
+
+      <div className="card">
+        <h2>Nhật ký đăng nhập của bạn</h2>
+        <p className="muted">Hiển thị 50 lần đăng nhập gần nhất. Nếu thấy lần đăng nhập lạ, hãy đổi mật khẩu và báo quản trị viên.</p>
+        {logsError && <div className="error">{logsError}</div>}
+        <div className="table-scroll">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Thời gian</th>
+                <th>Kết quả</th>
+                <th>Ghi chú</th>
+                <th>Địa chỉ IP</th>
+                <th>Trình duyệt</th>
+              </tr>
+            </thead>
+            <tbody>
+              {logs.map((r) => (
+                <tr key={r.id}>
+                  <td data-label="Thời gian">{formatDateTime(r.created_at)}</td>
+                  <td data-label="Kết quả">
+                    <span className={`badge ${r.success ? "ok" : "bad"}`}>{r.success ? "Thành công" : "Thất bại"}</span>
+                  </td>
+                  <td data-label="Ghi chú">{r.reason || "—"}</td>
+                  <td data-label="Địa chỉ IP">{r.ip_address || "—"}</td>
+                  <td data-label="Trình duyệt" className="truncate">{r.user_agent || "—"}</td>
+                </tr>
+              ))}
+              {logs.length === 0 && !logsError && (
+                <tr>
+                  <td colSpan={5} className="muted">Chưa có nhật ký.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   );
 }
