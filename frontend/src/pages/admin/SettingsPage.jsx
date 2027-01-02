@@ -42,6 +42,7 @@ export default function SettingsPage() {
           login_max_failures: Number(form.login_max_failures),
           login_lock_minutes: Number(form.login_lock_minutes),
           max_devices: Number(form.max_devices),
+          reminder_minutes: Number(form.reminder_minutes),
           recording_enabled: form.recording_enabled,
           recording_retention_days: Number(form.recording_retention_days),
         },
@@ -124,6 +125,20 @@ export default function SettingsPage() {
         />
         <span className="muted">
           Nhập 0 để không giới hạn. Khi vượt quá, thiết bị đăng nhập lâu nhất sẽ bị đăng xuất. Thay đổi này áp dụng từ lần đăng nhập tiếp theo.
+        </span>
+      </label>
+      <label>
+        Nhắc lịch trước giờ họp (phút)
+        <input
+          type="number"
+          min={0}
+          max={1440}
+          value={form.reminder_minutes}
+          onChange={(e) => update("reminder_minutes", e.target.value)}
+          required
+        />
+        <span className="muted">
+          Người tổ chức và người được mời nhận thông báo trước giờ họp theo số phút này. Nhập 0 để tắt nhắc lịch.
         </span>
       </label>
 

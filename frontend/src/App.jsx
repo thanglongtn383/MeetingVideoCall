@@ -6,6 +6,7 @@ import Account from "./pages/Account.jsx";
 import Admin from "./pages/Admin.jsx";
 import Dashboard from "./pages/Dashboard.jsx";
 import Friends from "./pages/Friends.jsx";
+import Minutes from "./pages/Minutes.jsx";
 import Recordings from "./pages/Recordings.jsx";
 import Room from "./pages/Room.jsx";
 import SettingsPage from "./pages/admin/SettingsPage.jsx";
@@ -43,6 +44,7 @@ export default function App() {
         <Route index element={<Dashboard />} />
         <Route path="friends" element={<Friends />} />
         <Route path="room/:code" element={<Room />} />
+        <Route path="meetings/:code/minutes" element={<Minutes />} />
         <Route path="recordings" element={<Recordings />} />
         <Route path="account" element={<Account />} />
         <Route

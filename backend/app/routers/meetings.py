@@ -8,7 +8,15 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from app.config import settings
 from app.database import get_db
 from app.deps import get_current_user
-from app.livekit_service import build_join_token, delete_room, disconnect_user, remove_participant, user_is_connected
+from app.livekit_service import (
+    allowed_sources,
+    build_join_token,
+    delete_room,
+    disconnect_user,
+    enforce_user,
+    remove_participant,
+    user_is_connected,
+)
 from app.models import (
     ChatMessage,
     JoinRequest,
@@ -24,9 +32,12 @@ from app.schemas import (
     AccessCheckOut,
     ChatMessageIn,
     ChatMessageOut,
+    MeetingControlsIn,
+    MeetingControlsOut,
     MeetingCreateIn,
     MeetingJoinOut,
     MeetingOut,
+    ParticipantControlIn,
 )
 from app.serializers import meeting_out
 
@@ -246,14 +257,29 @@ async def join_meeting(
         meeting.started_at = now
         db.commit()
 
-    db.add(MeetingParticipant(meeting_id=meeting.id, user_id=me.id, joined_at=now))
+    previous = db.scalars(
+        select(MeetingParticipant)
+        .where(MeetingParticipant.meeting_id == meeting.id, MeetingParticipant.user_id == me.id)
+        .order_by(MeetingParticipant.id.desc())
+    ).first()
+    carried_blocks = previous.blocked_sources if previous else ""
+    db.add(
+        MeetingParticipant(
+            meeting_id=meeting.id,
+            user_id=me.id,
+            joined_at=now,
+            blocked_sources=carried_blocks,
+        )
+    )
     db.commit()
 
+    sources = None if is_host else allowed_sources(_locked_kinds(meeting), _blocked_kinds(carried_blocks))
     token = build_join_token(
         identity=f"{me.id}-{secrets.token_hex(4)}",
         name=me.display_name,
         room=meeting.code,
         is_admin=is_host,
+        sources=sources,
     )
     return MeetingJoinOut(
         token=token,
@@ -261,7 +287,107 @@ async def join_meeting(
         room=meeting.code,
         is_host=is_host,
         meeting=meeting_out(meeting),
+        controls=_controls_out(meeting),
     )
+
+
+def _locked_kinds(meeting: Meeting) -> set[str]:
+    kinds = set()
+    if meeting.lock_mic:
+        kinds.add("mic")
+    if meeting.lock_camera:
+        kinds.add("camera")
+    if meeting.lock_screen:
+        kinds.add("screen")
+    return kinds
+
+
+def _blocked_kinds(raw: str | None) -> set[str]:
+    return {item for item in (raw or "").split(",") if item}
+
+
+def _controls_out(meeting: Meeting) -> MeetingControlsOut:
+    return MeetingControlsOut(
+        lock_mic=meeting.lock_mic,
+        lock_camera=meeting.lock_camera,
+        lock_screen=meeting.lock_screen,
+        lock_chat=meeting.lock_chat,
+    )
+
+
+def _open_rows(db: Session, meeting: Meeting) -> list[MeetingParticipant]:
+    return list(
+        db.scalars(
+            select(MeetingParticipant).where(
+                MeetingParticipant.meeting_id == meeting.id,
+                MeetingParticipant.left_at.is_(None),
+            )
+        ).all()
+    )
+
+
+@router.post("/{code}/controls", response_model=MeetingControlsOut)
+async def update_controls(
+    code: str,
+    payload: MeetingControlsIn,
+    me: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    meeting = get_meeting_or_404(db, code)
+    require_host(meeting, me)
+    if not meeting.is_active:
+        raise HTTPException(status.HTTP_410_GONE, "Cuộc họp đã kết thúc")
+    changes = payload.model_dump(exclude_none=True)
+    for field, value in changes.items():
+        setattr(meeting, field, value)
+    db.commit()
+
+    if any(field in changes for field in ("lock_mic", "lock_camera", "lock_screen")):
+        locked = _locked_kinds(meeting)
+        for row in _open_rows(db, meeting):
+            if row.user_id == meeting.host_id:
+                continue
+            sources = allowed_sources(locked, _blocked_kinds(row.blocked_sources))
+            await enforce_user(meeting.code, row.user_id, sources, locked)
+    return _controls_out(meeting)
+
+
+@router.post("/{code}/participants/{identity}/control", status_code=status.HTTP_204_NO_CONTENT)
+async def control_participant(
+    code: str,
+    identity: str,
+    payload: ParticipantControlIn,
+    me: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    meeting = get_meeting_or_404(db, code)
+    require_host(meeting, me)
+    if not meeting.is_active:
+        raise HTTPException(status.HTTP_410_GONE, "Cuộc họp đã kết thúc")
+    user_part = identity.split("-", 1)[0]
+    if not user_part.isdigit():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Không tìm thấy người tham gia")
+    user_id = int(user_part)
+    if user_id == meeting.host_id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Không thể điều khiển chính người tổ chức")
+    row = next((item for item in _open_rows(db, meeting) if item.user_id == user_id), None)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Người này không còn trong phòng")
+
+    verb, kind = payload.action.split("_", 1)
+    locked = _locked_kinds(meeting)
+    blocked = _blocked_kinds(row.blocked_sources)
+    if verb == "mute":
+        await enforce_user(meeting.code, user_id, allowed_sources(locked, blocked), {kind})
+    else:
+        if verb == "block":
+            blocked.add(kind)
+        else:
+            blocked.discard(kind)
+        row.blocked_sources = ",".join(sorted(blocked))
+        db.commit()
+        await enforce_user(meeting.code, user_id, allowed_sources(locked, blocked), {kind} if verb == "block" else None)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/{code}/leave", status_code=status.HTTP_204_NO_CONTENT)
@@ -327,6 +453,8 @@ def create_message(
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Bạn không được mời vào cuộc họp này")
     if not meeting.is_active:
         raise HTTPException(status.HTTP_410_GONE, "Cuộc họp đã kết thúc")
+    if meeting.lock_chat and me.id != meeting.host_id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Người tổ chức đã khóa chat trong cuộc họp này")
     text = payload.text.strip()
     if not text:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Tin nhắn không được để trống")

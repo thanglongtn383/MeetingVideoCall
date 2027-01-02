@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -177,12 +177,41 @@ class MeetingOut(BaseModel):
     invitees: list[UserOut]
 
 
+class MeetingControlsIn(BaseModel):
+    lock_mic: bool | None = None
+    lock_camera: bool | None = None
+    lock_screen: bool | None = None
+    lock_chat: bool | None = None
+
+
+class MeetingControlsOut(BaseModel):
+    lock_mic: bool
+    lock_camera: bool
+    lock_screen: bool
+    lock_chat: bool
+
+
+class ParticipantControlIn(BaseModel):
+    action: Literal[
+        "mute_mic",
+        "mute_camera",
+        "mute_screen",
+        "block_mic",
+        "allow_mic",
+        "block_camera",
+        "allow_camera",
+        "block_screen",
+        "allow_screen",
+    ]
+
+
 class MeetingJoinOut(BaseModel):
     token: str
     server_url: str
     room: str
     is_host: bool
     meeting: MeetingOut
+    controls: MeetingControlsOut
 
 
 class AccessCheckOut(BaseModel):
@@ -289,6 +318,7 @@ class SettingsOut(BaseModel):
     recording_enabled: bool
     recording_retention_days: int
     max_devices: int
+    reminder_minutes: int
 
 
 class SettingsIn(BaseModel):
@@ -300,6 +330,7 @@ class SettingsIn(BaseModel):
     recording_enabled: bool | None = None
     recording_retention_days: int | None = Field(default=None, ge=0, le=3650)
     max_devices: int | None = Field(default=None, ge=0, le=20)
+    reminder_minutes: int | None = Field(default=None, ge=0, le=1440)
 
 
 class DeviceSessionOut(BaseModel):
@@ -341,3 +372,65 @@ class CallLogOut(BaseModel):
     created_at: datetime
     ended_at: datetime | None
     participants: list[CallParticipantOut]
+
+
+class MeetingNoteIn(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+
+
+class MeetingNoteOut(BaseModel):
+    id: int
+    author_id: int
+    author_name: str
+    text: str
+    created_at: datetime
+
+
+class MinuteActionIn(BaseModel):
+    task: str = Field(min_length=1, max_length=500)
+    owner: str = Field(default="", max_length=100)
+    due_date: str = Field(default="", max_length=10)
+    done: bool = False
+
+
+class MinuteActionOut(MinuteActionIn):
+    id: int
+
+
+class MinutesIn(BaseModel):
+    summary: str = Field(default="", max_length=4000)
+    discussion: str = Field(default="", max_length=8000)
+    decisions: str = Field(default="", max_length=4000)
+    actions: list[MinuteActionIn] = Field(default_factory=list, max_length=100)
+
+
+class MinutesOut(MinutesIn):
+    actions: list[MinuteActionOut] = Field(default_factory=list)
+    meeting_code: str
+    meeting_title: str
+    updated_by_name: str | None = None
+    updated_at: datetime | None = None
+    can_edit: bool
+
+
+class SeriesIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    weekdays: list[int] = Field(min_length=1, max_length=7)
+    start_time: str = Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+    start_date: date
+    end_date: date | None = None
+    invitee_ids: list[int] = Field(default_factory=list, max_length=500)
+
+
+class SeriesOut(BaseModel):
+    id: int
+    title: str
+    weekdays: list[int]
+    start_time: str
+    start_date: date
+    end_date: date | None
+    is_active: bool
+    host: UserOut
+    invitees: list[UserOut]
+    next_meeting_code: str | None = None
+    next_start: datetime | None = None

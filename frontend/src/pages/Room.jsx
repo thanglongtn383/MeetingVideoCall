@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { DisconnectReason, Track } from "livekit-client";
+import { DisconnectReason, RoomEvent, Track } from "livekit-client";
 import {
   GridLayout,
   LiveKitRoom,
@@ -11,17 +11,38 @@ import {
   useRoomContext,
   useTracks,
 } from "@livekit/components-react";
-import { Circle, LogOut, Maximize2, Minimize2, Mic, MicOff, MessageSquare, MonitorOff, MonitorUp, PhoneOff, Users, Video, VideoOff } from "lucide-react";
+import {
+  Circle,
+  Hand,
+  LogOut,
+  Maximize2,
+  Minimize2,
+  Mic,
+  MicOff,
+  MessageSquare,
+  MonitorOff,
+  MonitorUp,
+  PhoneOff,
+  Smile,
+  StickyNote,
+  Users,
+  Video,
+  VideoOff,
+} from "lucide-react";
 import { api, apiUploadBlob } from "../lib/api.js";
 import { RoomRecorder, recordingSupported } from "../lib/recorder.js";
 import { isSelfCamera, keyOf, trackLabel } from "../lib/tracks.js";
+import { canPublishSource, isHostIdentity, publishSignal, readSignal, SIGNAL_TOPICS } from "../lib/roomSignals.js";
 import Chat from "../components/Chat.jsx";
 import Participants from "../components/Participants.jsx";
+import NotesPanel from "../components/NotesPanel.jsx";
 import AccessWaiter from "../components/AccessWaiter.jsx";
 import Elapsed from "../components/Elapsed.jsx";
 import { formatClockTime } from "../lib/format.js";
 
 const ROOM_OPTIONS = { adaptiveStream: true, dynacast: true };
+const REACTIONS = ["👍", "👏", "❤️", "😂", "🎉"];
+const REACTION_LIFETIME_MS = 3000;
 
 function resolveServerUrl(url) {
   const parsed = new URL(url);
@@ -215,6 +236,7 @@ export default function Room() {
           meeting={join.meeting}
           isHost={join.is_host}
           recordingEnabled={Boolean(options?.recording_enabled)}
+          initialControls={join.controls}
         />
       </LiveKitRoom>
     </div>
@@ -238,7 +260,7 @@ function CtrlButton({ icon: Icon, label, onClick, disabled, variant = "", presse
   );
 }
 
-function RoomLayout({ meeting, isHost, recordingEnabled }) {
+function RoomLayout({ meeting, isHost, recordingEnabled, initialControls }) {
   const room = useRoomContext();
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled, isScreenShareEnabled } = useLocalParticipant();
   const tracks = useTracks(
@@ -250,7 +272,7 @@ function RoomLayout({ meeting, isHost, recordingEnabled }) {
   );
   const [panels, setPanels] = useState(() => {
     const wide = window.innerWidth > 640;
-    return { chat: wide, people: wide };
+    return { chat: wide, people: wide, notes: false };
   });
   const [hidden, setHidden] = useState(() => new Set());
   const [focusKey, setFocusKey] = useState("");
@@ -264,6 +286,15 @@ function RoomLayout({ meeting, isHost, recordingEnabled }) {
   const sessionRef = useRef(null);
   const canRecord = recordingEnabled && recordingSupported();
 
+  const [controls, setControls] = useState(initialControls);
+  const [handUp, setHandUp] = useState(false);
+  const handRef = useRef(false);
+  const [raised, setRaised] = useState(() => new Set());
+  const [reactions, setReactions] = useState([]);
+  const [reactionsOpen, setReactionsOpen] = useState(false);
+  const [, refresh] = useReducer((n) => n + 1, 0);
+  const hostId = meeting.host.id;
+
   const selfCamera = tracks.find(isSelfCamera);
   const visibleTracks = tracks.filter((t) => !hidden.has(keyOf(t)));
   const focused = visibleTracks.find((t) => keyOf(t) === focusKey);
@@ -272,6 +303,10 @@ function RoomLayout({ meeting, isHost, recordingEnabled }) {
   const mainTracks = focused ? [focused] : gridTracks;
   const focusOptions = visibleTracks.map((t) => ({ key: keyOf(t), label: trackLabel(t) }));
   const fullscreenSupported = document.fullscreenEnabled === true;
+  const micAllowed = canPublishSource(localParticipant, Track.Source.Microphone);
+  const camAllowed = canPublishSource(localParticipant, Track.Source.Camera);
+  const screenAllowed = canPublishSource(localParticipant, Track.Source.ScreenShare);
+  const chatLocked = Boolean(controls?.lock_chat) && !isHost;
 
   function toggleHidden(key) {
     setHidden((current) => {
@@ -285,6 +320,67 @@ function RoomLayout({ meeting, isHost, recordingEnabled }) {
   function toggleFocus(key) {
     setFocusKey((current) => (current === key ? "" : key));
   }
+
+  function setRaisedFor(identity, up) {
+    setRaised((current) => {
+      const next = new Set(current);
+      if (up) next.add(identity);
+      else next.delete(identity);
+      return next;
+    });
+  }
+
+  function pushReaction(emoji, name) {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    setReactions((items) => [...items, { id, emoji, name }].slice(-20));
+    setTimeout(() => setReactions((items) => items.filter((r) => r.id !== id)), REACTION_LIFETIME_MS);
+  }
+
+  function setHand(up) {
+    handRef.current = up;
+    setHandUp(up);
+    setRaisedFor(room.localParticipant.identity, up);
+    publishSignal(room, SIGNAL_TOPICS.hand, { type: "raise", raised: up }).catch(() => {});
+  }
+
+  useEffect(() => {
+    function onData(payload, participant, _kind, topic) {
+      if (!participant) return;
+      const msg = readSignal(payload);
+      if (!msg) return;
+      const fromHost = isHostIdentity(participant.identity, hostId);
+      if (topic === SIGNAL_TOPICS.controls && fromHost && msg.controls) {
+        setControls(msg.controls);
+      } else if (topic === SIGNAL_TOPICS.hand) {
+        if (msg.type === "raise") setRaisedFor(participant.identity, Boolean(msg.raised));
+        else if (msg.type === "sync" && handRef.current) {
+          publishSignal(room, SIGNAL_TOPICS.hand, { type: "raise", raised: true }).catch(() => {});
+        } else if (msg.type === "lower" && fromHost && msg.target === room.localParticipant.identity && handRef.current) {
+          setHand(false);
+        }
+      } else if (topic === SIGNAL_TOPICS.reaction && typeof msg.emoji === "string") {
+        pushReaction(msg.emoji, participant.name || participant.identity);
+      }
+    }
+    function onLeft(participant) {
+      setRaisedFor(participant.identity, false);
+    }
+    room.on(RoomEvent.DataReceived, onData);
+    room.on(RoomEvent.ParticipantPermissionsChanged, refresh);
+    room.on(RoomEvent.ParticipantDisconnected, onLeft);
+    function requestSync() {
+      publishSignal(room, SIGNAL_TOPICS.hand, { type: "sync" }).catch(() => {});
+    }
+    if (room.state === "connected") requestSync();
+    else room.once(RoomEvent.Connected, requestSync);
+    return () => {
+      room.off(RoomEvent.DataReceived, onData);
+      room.off(RoomEvent.ParticipantPermissionsChanged, refresh);
+      room.off(RoomEvent.ParticipantDisconnected, onLeft);
+      room.off(RoomEvent.Connected, requestSync);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [room, hostId]);
 
   useEffect(() => {
     function syncFullscreen() {
@@ -307,9 +403,18 @@ function RoomLayout({ meeting, isHost, recordingEnabled }) {
   async function toggleMedia(kind) {
     setNotice("");
     try {
-      if (kind === "mic") await localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled);
-      if (kind === "cam") await localParticipant.setCameraEnabled(!isCameraEnabled);
-      if (kind === "screen") await localParticipant.setScreenShareEnabled(!isScreenShareEnabled);
+      if (kind === "mic") {
+        if (!isMicrophoneEnabled && !micAllowed) return setNotice("Người tổ chức đã khóa micro.");
+        await localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled);
+      }
+      if (kind === "cam") {
+        if (!isCameraEnabled && !camAllowed) return setNotice("Người tổ chức đã khóa camera.");
+        await localParticipant.setCameraEnabled(!isCameraEnabled);
+      }
+      if (kind === "screen") {
+        if (!isScreenShareEnabled && !screenAllowed) return setNotice("Người tổ chức đã khóa chia sẻ màn hình.");
+        await localParticipant.setScreenShareEnabled(!isScreenShareEnabled);
+      }
     } catch (err) {
       setNotice(`Không bật được thiết bị: ${err.message}`);
     }
@@ -317,6 +422,22 @@ function RoomLayout({ meeting, isHost, recordingEnabled }) {
 
   function togglePanel(name) {
     setPanels((current) => ({ ...current, [name]: !current[name] }));
+  }
+
+  function lowerHand(identity) {
+    publishSignal(room, SIGNAL_TOPICS.hand, { type: "lower", target: identity }).catch(() => {});
+    setRaisedFor(identity, false);
+  }
+
+  function sendReaction(emoji) {
+    pushReaction(emoji, localParticipant.name || localParticipant.identity);
+    publishSignal(room, SIGNAL_TOPICS.reaction, { emoji }).catch(() => {});
+    setReactionsOpen(false);
+  }
+
+  function applyControls(next) {
+    setControls(next);
+    publishSignal(room, SIGNAL_TOPICS.controls, { controls: next }).catch(() => {});
   }
 
   async function startRecording() {
@@ -399,7 +520,7 @@ function RoomLayout({ meeting, isHost, recordingEnabled }) {
     }
   }
 
-  const showSide = panels.chat || panels.people;
+  const showSide = panels.chat || panels.people || panels.notes;
   const insecure = !window.isSecureContext;
 
   return (
@@ -424,6 +545,11 @@ function RoomLayout({ meeting, isHost, recordingEnabled }) {
         {recording && (
           <span className="rec-badge">
             <Circle size={10} fill="currentColor" /> REC <Elapsed since={recordingSince} />
+          </span>
+        )}
+        {raised.size > 0 && (
+          <span className="raised-count" title="Số người đang giơ tay">
+            <Hand size={14} /> {raised.size}
           </span>
         )}
         {notice && <span className="notice-inline">{notice}</span>}
@@ -476,6 +602,14 @@ function RoomLayout({ meeting, isHost, recordingEnabled }) {
             <div className="stage-audio">
               <StartAudio label="Bấm để bật âm thanh" />
             </div>
+            <div className="reaction-layer" aria-hidden="true">
+              {reactions.map((r, index) => (
+                <span key={r.id} className="reaction-float" style={{ left: `${15 + ((index * 17) % 70)}%` }}>
+                  <span className="reaction-emoji">{r.emoji}</span>
+                  <span className="reaction-name">{r.name}</span>
+                </span>
+              ))}
+            </div>
           </div>
         </div>
         {showSide && (
@@ -490,18 +624,33 @@ function RoomLayout({ meeting, isHost, recordingEnabled }) {
                 onToggleHidden={toggleHidden}
                 onToggleFocus={toggleFocus}
                 onShowAll={() => setHidden(new Set())}
+                controls={controls}
+                onLock={applyControls}
+                raised={raised}
+                onLower={lowerHand}
               />
             )}
-            {panels.chat && <Chat meetingCode={meeting.code} />}
+            {panels.notes && <NotesPanel meetingCode={meeting.code} />}
+            {panels.chat && <Chat meetingCode={meeting.code} locked={chatLocked} />}
           </aside>
         )}
       </div>
+      {reactionsOpen && (
+        <div className="reaction-bar" role="group" aria-label="Phản ứng nhanh">
+          {REACTIONS.map((emoji) => (
+            <button key={emoji} type="button" className="reaction-pick" onClick={() => sendReaction(emoji)} aria-label={`Gửi ${emoji}`}>
+              {emoji}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="call-controls">
         <CtrlButton
           icon={isMicrophoneEnabled ? Mic : MicOff}
           label={isMicrophoneEnabled ? "Tắt micro" : "Bật micro"}
           variant={isMicrophoneEnabled ? "" : "off"}
           pressed={isMicrophoneEnabled}
+          disabled={!micAllowed && !isMicrophoneEnabled}
           onClick={() => toggleMedia("mic")}
         />
         <CtrlButton
@@ -509,6 +658,7 @@ function RoomLayout({ meeting, isHost, recordingEnabled }) {
           label={isCameraEnabled ? "Tắt camera" : "Bật camera"}
           variant={isCameraEnabled ? "" : "off"}
           pressed={isCameraEnabled}
+          disabled={!camAllowed && !isCameraEnabled}
           onClick={() => toggleMedia("cam")}
         />
         <CtrlButton
@@ -516,7 +666,22 @@ function RoomLayout({ meeting, isHost, recordingEnabled }) {
           label={isScreenShareEnabled ? "Dừng chia sẻ" : "Chia sẻ màn hình"}
           variant={isScreenShareEnabled ? "on" : ""}
           pressed={isScreenShareEnabled}
+          disabled={!screenAllowed && !isScreenShareEnabled}
           onClick={() => toggleMedia("screen")}
+        />
+        <CtrlButton
+          icon={Hand}
+          label={handUp ? "Hạ tay" : "Giơ tay"}
+          variant={handUp ? "on" : ""}
+          pressed={handUp}
+          onClick={() => setHand(!handRef.current)}
+        />
+        <CtrlButton
+          icon={Smile}
+          label="Phản ứng"
+          variant={reactionsOpen ? "on" : ""}
+          pressed={reactionsOpen}
+          onClick={() => setReactionsOpen((open) => !open)}
         />
         <CtrlButton
           icon={Users}
@@ -524,6 +689,13 @@ function RoomLayout({ meeting, isHost, recordingEnabled }) {
           variant={panels.people ? "on" : ""}
           pressed={panels.people}
           onClick={() => togglePanel("people")}
+        />
+        <CtrlButton
+          icon={StickyNote}
+          label="Ghi chú"
+          variant={panels.notes ? "on" : ""}
+          pressed={panels.notes}
+          onClick={() => togglePanel("notes")}
         />
         <CtrlButton
           icon={MessageSquare}

@@ -1,0 +1,157 @@
+.grid-2 {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+
+.notes-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  background: var(--panel);
+  border-left: 1px solid var(--border);
+  min-height: 0;
+}
+
+.notes-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.notes-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.note-item {
+  background: var(--accent-soft);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+}
+
+.note-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.note-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 6px;
+  font-size: 0.85rem;
+}
+
+.note-delete {
+  padding: 2px 8px;
+}
+
+.notes-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.notes-form textarea {
+  resize: vertical;
+}
+
+.minutes-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 16px;
+}
+
+.minutes-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.minutes-head h1 {
+  margin: 0 0 4px;
+  font-size: 1.35rem;
+}
+
+.minutes-page textarea,
+.notes-form textarea {
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.action-row {
+  display: grid;
+  grid-template-columns: minmax(160px, 2fr) minmax(120px, 1fr) 150px auto auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.action-done {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.action-view {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.action-view .done {
+  text-decoration: line-through;
+  opacity: 0.7;
+}
+
+.minutes-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.action-task {
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .action-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto;
+  }
+
+  .action-row input {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .action-row .action-task {
+    grid-column: 1 / -1;
+  }
+
+  .list-item {
+    flex-wrap: wrap;
+  }
+
+  .list-item .row-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}

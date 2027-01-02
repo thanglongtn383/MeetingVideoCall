@@ -307,3 +307,130 @@ GO
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_chat_messages_meeting_id' AND object_id = OBJECT_ID(N'dbo.chat_messages'))
     CREATE INDEX ix_chat_messages_meeting_id ON dbo.chat_messages (meeting_id);
 GO
+
+IF COL_LENGTH(N'dbo.meetings', N'lock_mic') IS NULL
+    ALTER TABLE dbo.meetings ADD lock_mic BIT NOT NULL CONSTRAINT df_meetings_lock_mic DEFAULT 0;
+GO
+
+IF COL_LENGTH(N'dbo.meetings', N'lock_camera') IS NULL
+    ALTER TABLE dbo.meetings ADD lock_camera BIT NOT NULL CONSTRAINT df_meetings_lock_camera DEFAULT 0;
+GO
+
+IF COL_LENGTH(N'dbo.meetings', N'lock_screen') IS NULL
+    ALTER TABLE dbo.meetings ADD lock_screen BIT NOT NULL CONSTRAINT df_meetings_lock_screen DEFAULT 0;
+GO
+
+IF COL_LENGTH(N'dbo.meetings', N'lock_chat') IS NULL
+    ALTER TABLE dbo.meetings ADD lock_chat BIT NOT NULL CONSTRAINT df_meetings_lock_chat DEFAULT 0;
+GO
+
+IF COL_LENGTH(N'dbo.meeting_participants', N'blocked_sources') IS NULL
+    ALTER TABLE dbo.meeting_participants ADD blocked_sources VARCHAR(100) NOT NULL CONSTRAINT df_meeting_participants_blocked_sources DEFAULT '';
+GO
+
+IF OBJECT_ID(N'dbo.meeting_series', N'U') IS NULL
+CREATE TABLE dbo.meeting_series (
+    id INT IDENTITY(1,1) NOT NULL,
+    host_id INT NOT NULL,
+    title NVARCHAR(200) NOT NULL,
+    weekdays VARCHAR(20) NOT NULL,
+    start_time VARCHAR(5) NOT NULL,
+    start_date VARCHAR(10) NOT NULL,
+    end_date VARCHAR(10) NULL,
+    is_active BIT NOT NULL CONSTRAINT df_meeting_series_is_active DEFAULT 1,
+    created_at DATETIMEOFFSET NOT NULL CONSTRAINT df_meeting_series_created_at DEFAULT (SYSDATETIMEOFFSET()),
+    CONSTRAINT pk_meeting_series PRIMARY KEY (id),
+    CONSTRAINT fk_meeting_series_host FOREIGN KEY (host_id) REFERENCES dbo.users (id)
+);
+GO
+
+IF OBJECT_ID(N'dbo.meeting_series_invites', N'U') IS NULL
+CREATE TABLE dbo.meeting_series_invites (
+    id INT IDENTITY(1,1) NOT NULL,
+    series_id INT NOT NULL,
+    user_id INT NOT NULL,
+    CONSTRAINT pk_meeting_series_invites PRIMARY KEY (id),
+    CONSTRAINT uq_series_invite UNIQUE (series_id, user_id),
+    CONSTRAINT fk_meeting_series_invites_series FOREIGN KEY (series_id) REFERENCES dbo.meeting_series (id) ON DELETE CASCADE,
+    CONSTRAINT fk_meeting_series_invites_user FOREIGN KEY (user_id) REFERENCES dbo.users (id)
+);
+GO
+
+IF COL_LENGTH(N'dbo.meetings', N'series_id') IS NULL
+    ALTER TABLE dbo.meetings ADD series_id INT NULL;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'fk_meetings_series')
+    ALTER TABLE dbo.meetings ADD CONSTRAINT fk_meetings_series FOREIGN KEY (series_id) REFERENCES dbo.meeting_series (id) ON DELETE SET NULL;
+GO
+
+IF COL_LENGTH(N'dbo.meetings', N'reminded_at') IS NULL
+    ALTER TABLE dbo.meetings ADD reminded_at DATETIMEOFFSET NULL;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_meetings_series_id' AND object_id = OBJECT_ID(N'dbo.meetings'))
+    CREATE INDEX ix_meetings_series_id ON dbo.meetings (series_id);
+GO
+
+IF OBJECT_ID(N'dbo.meeting_notes', N'U') IS NULL
+CREATE TABLE dbo.meeting_notes (
+    id INT IDENTITY(1,1) NOT NULL,
+    meeting_id INT NOT NULL,
+    author_id INT NOT NULL,
+    text NVARCHAR(2000) NOT NULL,
+    created_at DATETIMEOFFSET NOT NULL CONSTRAINT df_meeting_notes_created_at DEFAULT (SYSDATETIMEOFFSET()),
+    CONSTRAINT pk_meeting_notes PRIMARY KEY (id),
+    CONSTRAINT fk_meeting_notes_meeting FOREIGN KEY (meeting_id) REFERENCES dbo.meetings (id) ON DELETE CASCADE,
+    CONSTRAINT fk_meeting_notes_author FOREIGN KEY (author_id) REFERENCES dbo.users (id)
+);
+GO
+
+IF OBJECT_ID(N'dbo.meeting_minutes', N'U') IS NULL
+CREATE TABLE dbo.meeting_minutes (
+    id INT IDENTITY(1,1) NOT NULL,
+    meeting_id INT NOT NULL,
+    summary NVARCHAR(4000) NOT NULL CONSTRAINT df_meeting_minutes_summary DEFAULT N'',
+    discussion NVARCHAR(4000) NOT NULL CONSTRAINT df_meeting_minutes_discussion DEFAULT N'',
+    decisions NVARCHAR(4000) NOT NULL CONSTRAINT df_meeting_minutes_decisions DEFAULT N'',
+    updated_by_id INT NULL,
+    updated_at DATETIMEOFFSET NOT NULL CONSTRAINT df_meeting_minutes_updated_at DEFAULT (SYSDATETIMEOFFSET()),
+    CONSTRAINT pk_meeting_minutes PRIMARY KEY (id),
+    CONSTRAINT uq_meeting_minutes_meeting UNIQUE (meeting_id),
+    CONSTRAINT fk_meeting_minutes_meeting FOREIGN KEY (meeting_id) REFERENCES dbo.meetings (id) ON DELETE CASCADE,
+    CONSTRAINT fk_meeting_minutes_updater FOREIGN KEY (updated_by_id) REFERENCES dbo.users (id)
+);
+GO
+
+IF OBJECT_ID(N'dbo.minute_actions', N'U') IS NULL
+CREATE TABLE dbo.minute_actions (
+    id INT IDENTITY(1,1) NOT NULL,
+    minutes_id INT NOT NULL,
+    position INT NOT NULL CONSTRAINT df_minute_actions_position DEFAULT 0,
+    task NVARCHAR(500) NOT NULL,
+    owner NVARCHAR(100) NOT NULL CONSTRAINT df_minute_actions_owner DEFAULT N'',
+    due_date VARCHAR(10) NOT NULL CONSTRAINT df_minute_actions_due_date DEFAULT '',
+    done BIT NOT NULL CONSTRAINT df_minute_actions_done DEFAULT 0,
+    CONSTRAINT pk_minute_actions PRIMARY KEY (id),
+    CONSTRAINT fk_minute_actions_minutes FOREIGN KEY (minutes_id) REFERENCES dbo.meeting_minutes (id) ON DELETE CASCADE
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_meeting_notes_meeting_id' AND object_id = OBJECT_ID(N'dbo.meeting_notes'))
+    CREATE INDEX ix_meeting_notes_meeting_id ON dbo.meeting_notes (meeting_id);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_meeting_notes_author_id' AND object_id = OBJECT_ID(N'dbo.meeting_notes'))
+    CREATE INDEX ix_meeting_notes_author_id ON dbo.meeting_notes (author_id);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_minute_actions_minutes_id' AND object_id = OBJECT_ID(N'dbo.minute_actions'))
+    CREATE INDEX ix_minute_actions_minutes_id ON dbo.minute_actions (minutes_id);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_meeting_series_host_id' AND object_id = OBJECT_ID(N'dbo.meeting_series'))
+    CREATE INDEX ix_meeting_series_host_id ON dbo.meeting_series (host_id);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_meeting_series_invites_user_id' AND object_id = OBJECT_ID(N'dbo.meeting_series_invites'))
+    CREATE INDEX ix_meeting_series_invites_user_id ON dbo.meeting_series_invites (user_id);
+GO

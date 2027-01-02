@@ -98,6 +98,14 @@ class Meeting(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    lock_mic: Mapped[bool] = mapped_column(Boolean, default=False)
+    lock_camera: Mapped[bool] = mapped_column(Boolean, default=False)
+    lock_screen: Mapped[bool] = mapped_column(Boolean, default=False)
+    lock_chat: Mapped[bool] = mapped_column(Boolean, default=False)
+    series_id: Mapped[int | None] = mapped_column(
+        ForeignKey("meeting_series.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    reminded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     host: Mapped["User"] = relationship("User", foreign_keys=[host_id])
     invites: Mapped[list["MeetingInvite"]] = relationship(
@@ -126,6 +134,7 @@ class MeetingParticipant(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     left_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    blocked_sources: Mapped[str] = mapped_column(String(100), default="")
 
     user: Mapped["User"] = relationship("User", foreign_keys=[user_id])
 
@@ -175,3 +184,77 @@ class ChatMessage(Base):
     sender_name: Mapped[str] = mapped_column(Unicode(100))
     text: Mapped[str] = mapped_column(Unicode(1000))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class MeetingNote(Base):
+    __tablename__ = "meeting_notes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    meeting_id: Mapped[int] = mapped_column(ForeignKey("meetings.id", ondelete="CASCADE"), index=True)
+    author_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    text: Mapped[str] = mapped_column(Unicode(2000))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    author: Mapped["User"] = relationship("User", foreign_keys=[author_id])
+
+
+class MeetingMinutes(Base):
+    __tablename__ = "meeting_minutes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    meeting_id: Mapped[int] = mapped_column(
+        ForeignKey("meetings.id", ondelete="CASCADE"), unique=True, index=True
+    )
+    summary: Mapped[str] = mapped_column(Unicode(4000), default="")
+    discussion: Mapped[str] = mapped_column(Unicode(8000), default="")
+    decisions: Mapped[str] = mapped_column(Unicode(4000), default="")
+    updated_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    actions: Mapped[list["MinuteAction"]] = relationship(
+        "MinuteAction", cascade="all, delete-orphan", order_by="MinuteAction.position"
+    )
+
+
+class MinuteAction(Base):
+    __tablename__ = "minute_actions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    minutes_id: Mapped[int] = mapped_column(
+        ForeignKey("meeting_minutes.id", ondelete="CASCADE"), index=True
+    )
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    task: Mapped[str] = mapped_column(Unicode(500))
+    owner: Mapped[str] = mapped_column(Unicode(100), default="")
+    due_date: Mapped[str] = mapped_column(String(10), default="")
+    done: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class MeetingSeries(Base):
+    __tablename__ = "meeting_series"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    host_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    title: Mapped[str] = mapped_column(Unicode(200))
+    weekdays: Mapped[str] = mapped_column(String(20))
+    start_time: Mapped[str] = mapped_column(String(5))
+    start_date: Mapped[str] = mapped_column(String(10))
+    end_date: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    host: Mapped["User"] = relationship("User", foreign_keys=[host_id])
+    invitees: Mapped[list["MeetingSeriesInvite"]] = relationship(
+        "MeetingSeriesInvite", cascade="all, delete-orphan"
+    )
+
+
+class MeetingSeriesInvite(Base):
+    __tablename__ = "meeting_series_invites"
+    __table_args__ = (UniqueConstraint("series_id", "user_id", name="uq_series_invite"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    series_id: Mapped[int] = mapped_column(ForeignKey("meeting_series.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+
+    user: Mapped["User"] = relationship("User", foreign_keys=[user_id])

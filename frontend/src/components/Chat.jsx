@@ -20,7 +20,7 @@ function mergeMessages(items, incoming) {
   return [...items, ...fresh].sort((a, b) => a.id - b.id).slice(-MAX_MESSAGES);
 }
 
-export default function Chat({ meetingCode }) {
+export default function Chat({ meetingCode, locked = false }) {
   const room = useRoomContext();
   const { user } = useAuth();
   const [messages, setMessages] = useState([]);
@@ -98,10 +98,11 @@ export default function Chat({ meetingCode }) {
         <input
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="Nhập tin nhắn..."
+          placeholder={locked ? "Người tổ chức đã khóa chat" : "Nhập tin nhắn..."}
           maxLength={1000}
+          disabled={locked}
         />
-        <button type="submit" disabled={sending || !text.trim()}>
+        <button type="submit" disabled={locked || sending || !text.trim()}>
           Gửi
         </button>
       </form>

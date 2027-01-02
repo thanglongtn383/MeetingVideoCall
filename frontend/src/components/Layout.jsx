@@ -42,6 +42,14 @@ export default function Layout() {
         case "meeting_invite":
           pushToast({ text: `${d.host} mời bạn vào "${d.title}"`, to: `/room/${d.code}` });
           break;
+        case "meeting_reminder": {
+          const time = d.start ? new Date(d.start).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }) : "";
+          pushToast({
+            text: `Sắp đến giờ họp "${d.title}"${time ? ` lúc ${time}` : ""} (còn ${d.minutes} phút)`,
+            to: `/room/${d.code}`,
+          });
+          break;
+        }
         case "call_invite":
           pushToast({ text: `${d.caller} đang gọi cho bạn`, call: d.code }, true);
           break;
