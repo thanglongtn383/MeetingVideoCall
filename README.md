@@ -183,6 +183,8 @@ Khi backend khởi động ở chế độ `APP_ENV=development` mà còn secret
 
 ### Chạy bằng Docker Compose
 
+Mặc định, Compose chạy backend, frontend và LiveKit. SQL Server dùng là SQL Server đang có trên máy (hoặc máy khác trong mạng), khai báo qua `DATABASE_URL`. Hướng dẫn đầy đủ để đóng gói và triển khai trên máy khác nằm trong [note.md](note.md).
+
 Tạo file `.env` ở thư mục gốc (cạnh `docker-compose.yml`) từ mẫu `.env.example` và điền các giá trị:
 
 ```bash
@@ -190,21 +192,27 @@ copy .env.example .env
 docker compose up --build -d
 ```
 
-`docker-compose.yml` bắt buộc các biến `MSSQL_SA_PASSWORD`, `JWT_SECRET`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`. Thiếu biến nào, Compose dừng và báo lỗi thay vì chạy với giá trị mặc định.
+`docker-compose.yml` bắt buộc các biến `DATABASE_URL`, `JWT_SECRET`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`. Thiếu biến nào, Compose dừng và báo lỗi thay vì chạy với giá trị mặc định. Khóa LiveKit trong `livekit/livekit.yaml` phải trùng với `LIVEKIT_API_KEY` và `LIVEKIT_API_SECRET`.
+
+Nếu muốn Compose chạy luôn một container SQL Server (dùng cho thử nghiệm), thêm profile `bundled-sql`, đặt `MSSQL_SA_PASSWORD` và trỏ `DATABASE_URL` tới host `sqlserver`:
+
+```bash
+docker compose --profile bundled-sql up --build -d
+```
 
 Sau khi các container lên:
 
 - Giao diện: <http://localhost:8080>
 - API docs: <http://localhost:8000/docs>
-- Tạo quản trị viên: `docker compose exec backend python create_admin.py`
+- Tạo quản trị viên: `docker compose exec -it backend python create_admin.py`
 
-Nếu vào phòng báo lỗi `JOIN_FAILURE`, trình duyệt không kết nối được tới LiveKit qua WebRTC. Khi mở trang từ máy khác trong mạng LAN, đặt IP LAN của máy chạy Docker rồi khởi động lại LiveKit:
+Nếu vào phòng báo lỗi `JOIN_FAILURE`, trình duyệt không kết nối được tới LiveKit qua WebRTC. Khi mở trang từ máy khác trong mạng LAN, đặt `LIVEKIT_NODE_IP` trong `.env` bằng IP LAN của máy chạy Docker, rồi khởi động lại:
 
 ```bash
-LIVEKIT_NODE_IP=192.168.1.10 docker compose up -d livekit
+docker compose up -d --force-recreate livekit backend
 ```
 
-SQL Server 2022 cần khoảng 2 GB RAM trở lên.
+Container SQL Server (khi bật profile `bundled-sql`) cần khoảng 2 GB RAM trở lên.
 
 ### Triển khai trong mạng LAN không có internet
 
