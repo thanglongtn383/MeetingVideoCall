@@ -145,9 +145,11 @@ def test_websocket_rejects_a_signed_out_session(client, make_user):
     alice = make_user("alice")
     client.post("/api/auth/logout", headers=alice["headers"])
 
-    with pytest.raises(WebSocketDisconnect):
-        with client.websocket_connect(f"/ws?token={alice['token']}") as ws:
+    with pytest.raises(WebSocketDisconnect) as excinfo:
+        with client.websocket_connect("/ws") as ws:
+            ws.send_json({"type": "auth", "token": alice["token"]})
             ws.receive_text()
+    assert excinfo.value.code == 4401
 
 
 def test_same_account_cannot_join_another_meeting_without_takeover(client, make_user, fake_livekit):

@@ -15,7 +15,7 @@ from app.config import settings
 from app.database import Base, SessionLocal, engine
 from app.main import app
 from app.models import OrgUnit, User
-from app.ratelimit import login_limiter
+from app.ratelimit import clear_all
 from app.security import hash_password
 
 PASSWORD = "matkhau123"
@@ -44,7 +44,8 @@ def _remove_test_database_file():
 def fresh_database(tmp_path, monkeypatch):
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
-    login_limiter._failures.clear()
+    with SessionLocal() as db:
+        clear_all(db)
     monkeypatch.setattr(settings, "recordings_path", str(tmp_path / "recordings"))
     yield
 

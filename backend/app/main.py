@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.exc import OperationalError
 
-from app.config import settings
+from app.config import enforce_secrets, settings
 from app.database import Base, engine, ensure_database
 from app.realtime import hub
 from app.recording_service import run_purge_once
@@ -49,6 +49,8 @@ async def _schedule_loop():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    for problem in enforce_secrets(settings):
+        logger.warning("Cảnh báo bảo mật: %s", problem)
     last_error: Exception | None = None
     for _ in range(30):
         try:

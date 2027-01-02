@@ -7,7 +7,7 @@ from app.database import get_db
 from app.deps import get_current_session, get_current_user
 from app.models import LoginLog, OrgUnit, User, UserSession
 from app.org import all_units
-from app.ratelimit import login_limiter
+from app import ratelimit
 from app.realtime import hub
 from app.schemas import (
     AuthOptionsOut,
@@ -132,7 +132,7 @@ def login(payload: LoginIn, request: Request, db: Session = Depends(get_db)):
     max_failures = current["login_max_failures"]
     window = current["login_lock_minutes"] * 60
 
-    retry = login_limiter.retry_after(key, max_failures, window)
+    retry = ratelimit.retry_after(db, key, max_failures, window)
     if retry is not None:
         _log_login(db, key, None, False, "Bị khóa tạm thời do đăng nhập sai nhiều lần", request)
         minutes = max(1, -(-retry // 60))
@@ -143,7 +143,7 @@ def login(payload: LoginIn, request: Request, db: Session = Depends(get_db)):
 
     user = db.scalar(select(User).where(User.username == key))
     if user is None or not verify_password(payload.password, user.password_hash):
-        login_limiter.record_failure(key)
+        ratelimit.record_failure(db, key)
         _log_login(db, key, user.id if user else None, False, "Sai tên đăng nhập hoặc mật khẩu", request)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sai tên đăng nhập hoặc mật khẩu")
 
@@ -154,11 +154,11 @@ def login(payload: LoginIn, request: Request, db: Session = Depends(get_db)):
         _log_login(db, key, user.id, False, "Tài khoản chưa được phê duyệt", request)
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Tài khoản đang chờ quản trị viên phê duyệt")
     if not user.is_active:
-        login_limiter.record_failure(key)
+        ratelimit.record_failure(db, key)
         _log_login(db, key, user.id, False, "Tài khoản đã bị khóa", request)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sai tên đăng nhập hoặc mật khẩu")
 
-    login_limiter.reset(key)
+    ratelimit.reset(db, key)
     _log_login(db, key, user.id, True, None, request)
     session = open_session(db, user.id, *_client_info(request))
     return _token_response(user, session.id)

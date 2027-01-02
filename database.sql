@@ -434,3 +434,17 @@ GO
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_meeting_series_invites_user_id' AND object_id = OBJECT_ID(N'dbo.meeting_series_invites'))
     CREATE INDEX ix_meeting_series_invites_user_id ON dbo.meeting_series_invites (user_id);
 GO
+
+
+IF OBJECT_ID(N'dbo.login_failures', N'U') IS NULL
+CREATE TABLE dbo.login_failures (
+    id INT IDENTITY(1,1) NOT NULL,
+    [key] NVARCHAR(200) NOT NULL,
+    failed_at DATETIMEOFFSET NOT NULL CONSTRAINT df_login_failures_failed_at DEFAULT (SYSDATETIMEOFFSET()),
+    CONSTRAINT pk_login_failures PRIMARY KEY (id)
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_login_failures_key' AND object_id = OBJECT_ID(N'dbo.login_failures'))
+    CREATE INDEX ix_login_failures_key ON dbo.login_failures ([key], failed_at);
+GO

@@ -1,7 +1,7 @@
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
@@ -128,6 +128,13 @@ def due_reminders(db: Session, now: datetime | None = None) -> list[tuple[list[i
     ).all()
     deliveries: list[tuple[list[int], dict]] = []
     for meeting in meetings:
+        claimed = db.execute(
+            update(Meeting)
+            .where(Meeting.id == meeting.id, Meeting.reminded_at.is_(None))
+            .values(reminded_at=now)
+        ).rowcount
+        if claimed != 1:
+            continue
         recipients = {meeting.host_id} | {invite.user_id for invite in meeting.invites}
         recipients = {uid for uid in recipients if uid is not None}
         start_local = as_utc_aware(meeting.scheduled_start).astimezone(APP_TZ)
@@ -141,7 +148,6 @@ def due_reminders(db: Session, now: datetime | None = None) -> list[tuple[list[i
             },
         }
         deliveries.append((sorted(recipients), payload))
-        meeting.reminded_at = now
     db.commit()
     return deliveries
 
