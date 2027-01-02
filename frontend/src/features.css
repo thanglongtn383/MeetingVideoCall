@@ -1729,3 +1729,85 @@ select {
   transform: scale(1.15);
   filter: none;
 }
+
+
+.lk-participant-tile.tile-raised {
+  outline: 3px solid #f59e0b;
+  outline-offset: -3px;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.35), 0 0 26px rgba(245, 158, 11, 0.5);
+  animation: raisedPulse 1.6s ease-in-out infinite;
+}
+
+@keyframes raisedPulse {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.3), 0 0 14px rgba(245, 158, 11, 0.35); }
+  50% { box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.55), 0 0 30px rgba(245, 158, 11, 0.7); }
+}
+
+.raised-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.raised-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.18);
+  color: #f59e0b;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.raised-pop {
+  display: none;
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 30;
+  min-width: 180px;
+  max-width: 260px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--panel);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  box-shadow: var(--shadow);
+}
+
+.raised-wrap:hover .raised-pop,
+.raised-wrap:focus-within .raised-pop {
+  display: block;
+}
+
+.raised-pop-title {
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #f59e0b;
+}
+
+.raised-pop-name {
+  padding: 2px 0;
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+
+.host-controls .lock-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  text-align: left;
+}
+
+.host-controls .lock-row input[type="checkbox"] {
+  margin: 0;
+  flex: 0 0 auto;
+}

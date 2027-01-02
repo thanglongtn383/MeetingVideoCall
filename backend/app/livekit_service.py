@@ -46,7 +46,7 @@ def build_join_token(
     grants = api.VideoGrants(
         room_join=True,
         room=room,
-        can_publish=True,
+        can_publish=sources is None or len(sources) > 0,
         can_subscribe=True,
         can_publish_data=True,
         can_publish_sources=sources,
@@ -139,7 +139,7 @@ async def enforce_user(room: str, user_id: int, sources: list[str], mute_kinds: 
                     continue
                 permission = proto.ParticipantPermission(
                     can_subscribe=True,
-                    can_publish=True,
+                    can_publish=len(sources) > 0,
                     can_publish_data=True,
                     can_publish_sources=[SOURCE_ENUMS[name] for name in sources],
                 )

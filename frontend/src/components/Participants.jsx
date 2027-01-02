@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useReducer, useState } from "react";
 import { RoomEvent, Track } from "livekit-client";
 import { useParticipants, useRoomContext } from "@livekit/components-react";
-import { Hand, Maximize2, Minimize2, MonitorUp } from "lucide-react";
+import { Maximize2, Minimize2, MonitorUp } from "lucide-react";
 import { api } from "../lib/api.js";
 import { trackKey } from "../lib/tracks.js";
 import { sourceBlocked } from "../lib/roomSignals.js";
@@ -199,11 +199,6 @@ export default function Participants({
                     {name}
                     {p.isLocal ? " (bạn)" : ""}
                   </span>
-                  {handUp && (
-                    <span className="hand-badge" title="Đang giơ tay">
-                      <Hand size={14} />
-                    </span>
-                  )}
                 </label>
                 <div className="row-actions">
                   {focusButton(cameraKey)}

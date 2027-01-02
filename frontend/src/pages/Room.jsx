@@ -5,6 +5,7 @@ import {
   GridLayout,
   LiveKitRoom,
   ParticipantTile,
+  useMaybeTrackRefContext,
   RoomAudioRenderer,
   StartAudio,
   useLocalParticipant,
@@ -260,6 +261,13 @@ function CtrlButton({ icon: Icon, label, onClick, disabled, variant = "", presse
   );
 }
 
+function RaiseTile({ raised, ...props }) {
+  const contextRef = useMaybeTrackRefContext();
+  const identity = (props.trackRef ?? contextRef)?.participant?.identity;
+  const up = Boolean(identity) && Boolean(raised?.has(identity));
+  return <ParticipantTile {...props} className={up ? "tile-raised" : undefined} />;
+}
+
 function RoomLayout({ meeting, isHost, recordingEnabled, initialControls }) {
   const room = useRoomContext();
   const { localParticipant, isMicrophoneEnabled, isCameraEnabled, isScreenShareEnabled } = useLocalParticipant();
@@ -306,6 +314,7 @@ function RoomLayout({ meeting, isHost, recordingEnabled, initialControls }) {
   const micAllowed = canPublishSource(localParticipant, Track.Source.Microphone);
   const camAllowed = canPublishSource(localParticipant, Track.Source.Camera);
   const screenAllowed = canPublishSource(localParticipant, Track.Source.ScreenShare);
+  const screenSupported = typeof navigator !== "undefined" && Boolean(navigator.mediaDevices?.getDisplayMedia);
   const chatLocked = Boolean(controls?.lock_chat) && !isHost;
 
   function toggleHidden(key) {
@@ -412,6 +421,9 @@ function RoomLayout({ meeting, isHost, recordingEnabled, initialControls }) {
         await localParticipant.setCameraEnabled(!isCameraEnabled);
       }
       if (kind === "screen") {
+        if (!screenSupported && !isScreenShareEnabled) {
+          return setNotice("Trình duyệt chỉ cho chia sẻ màn hình khi mở trang bằng https:// hoặc http://localhost.");
+        }
         if (!isScreenShareEnabled && !screenAllowed) return setNotice("Người tổ chức đã khóa chia sẻ màn hình.");
         await localParticipant.setScreenShareEnabled(!isScreenShareEnabled);
       }
@@ -548,9 +560,20 @@ function RoomLayout({ meeting, isHost, recordingEnabled, initialControls }) {
           </span>
         )}
         {raised.size > 0 && (
-          <span className="raised-count" title="Số người đang giơ tay">
-            <Hand size={14} /> {raised.size}
-          </span>
+          <div className="raised-wrap">
+            <button type="button" className="raised-count" aria-label={`${raised.size} người đang giơ tay`}>
+              <Hand size={14} /> {raised.size}
+            </button>
+            <div className="raised-pop" role="tooltip">
+              <div className="raised-pop-title">Đang giơ tay</div>
+              {[...raised].map((id) => (
+                <div key={id} className="raised-pop-name">
+                  {room.getParticipantByIdentity(id)?.name || id}
+                  {id === room.localParticipant.identity ? " (bạn)" : ""}
+                </div>
+              ))}
+            </div>
+          </div>
         )}
         {notice && <span className="notice-inline">{notice}</span>}
         <span className="spacer" />
@@ -587,16 +610,16 @@ function RoomLayout({ meeting, isHost, recordingEnabled, initialControls }) {
           <div className="stage">
             <div className="stage-main">
               {cameraIsMain ? (
-                <ParticipantTile trackRef={selfCamera} />
+                <RaiseTile raised={raised} trackRef={selfCamera} />
               ) : (
                 <GridLayout tracks={mainTracks}>
-                  <ParticipantTile />
+                  <RaiseTile raised={raised} />
                 </GridLayout>
               )}
             </div>
             {selfCamera && !cameraIsMain && (
               <div className="self-view">
-                <ParticipantTile trackRef={selfCamera} />
+                <RaiseTile raised={raised} trackRef={selfCamera} />
               </div>
             )}
             <div className="stage-audio">
@@ -666,7 +689,7 @@ function RoomLayout({ meeting, isHost, recordingEnabled, initialControls }) {
           label={isScreenShareEnabled ? "Dừng chia sẻ" : "Chia sẻ màn hình"}
           variant={isScreenShareEnabled ? "on" : ""}
           pressed={isScreenShareEnabled}
-          disabled={!screenAllowed && !isScreenShareEnabled}
+          disabled={(!screenAllowed || !screenSupported) && !isScreenShareEnabled}
           onClick={() => toggleMedia("screen")}
         />
         <CtrlButton
