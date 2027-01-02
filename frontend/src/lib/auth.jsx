@@ -46,8 +46,10 @@ export function AuthProvider({ children }) {
   }, []);
 
   const logout = useCallback(() => {
+    const pending = api("/auth/logout", { method: "POST" }).catch(() => null);
     setToken(null);
     setUser(null);
+    return pending;
   }, []);
 
   const value = useMemo(

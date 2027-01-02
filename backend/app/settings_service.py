@@ -5,7 +5,7 @@ from app.config import settings as env
 from app.models import SystemSetting
 
 BOOL_KEYS = ("allow_self_register", "require_registration_approval", "recording_enabled")
-INT_KEYS = ("login_max_failures", "login_lock_minutes", "recording_retention_days")
+INT_KEYS = ("login_max_failures", "login_lock_minutes", "recording_retention_days", "max_devices")
 TEXT_KEYS = ("company_name",)
 ALL_KEYS = TEXT_KEYS + BOOL_KEYS + INT_KEYS
 
@@ -19,6 +19,7 @@ def _default(key: str):
         "login_lock_minutes": 15,
         "recording_enabled": True,
         "recording_retention_days": 0,
+        "max_devices": 2,
     }
     return defaults[key]
 

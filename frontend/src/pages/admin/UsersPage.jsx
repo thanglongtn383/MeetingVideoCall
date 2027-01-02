@@ -100,6 +100,18 @@ export default function UsersPage() {
     }
   }
 
+  async function signOutAll(target) {
+    if (!window.confirm(`Đăng xuất mọi thiết bị đang dùng tài khoản ${target.username}?`)) return;
+    setError("");
+    setNotice("");
+    try {
+      await api(`/admin/users/${target.id}/revoke-sessions`, { method: "POST" });
+      setNotice(`Đã đăng xuất mọi thiết bị của ${target.username}.`);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   function toggleActive(target) {
     const next = !target.is_active;
     patch(target, { is_active: next }, next ? `Đã mở khóa ${target.username}.` : `Đã khóa ${target.username}.`);
@@ -242,6 +254,9 @@ export default function UsersPage() {
                     <div className="admin-actions">
                       <button className="small" onClick={() => openEdit(u)}>
                         Sửa
+                      </button>
+                      <button className="small ghost" onClick={() => signOutAll(u)}>
+                        Đăng xuất thiết bị
                       </button>
                       {u.approval_status === "approved" && (
                         <button

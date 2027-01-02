@@ -4,14 +4,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.deps import get_current_user
-from app.models import LoginLog, OrgUnit, User
+from app.deps import get_current_session, get_current_user
+from app.models import LoginLog, OrgUnit, User, UserSession
 from app.org import all_units
 from app.ratelimit import login_limiter
 from app.realtime import hub
 from app.schemas import (
     AuthOptionsOut,
     ChangePasswordIn,
+    DeviceSessionOut,
     LoginIn,
     LoginLogOut,
     PublicUnitOut,
@@ -21,14 +22,15 @@ from app.schemas import (
     UserMeOut,
 )
 from app.security import create_access_token, hash_password, verify_password
-from app.serializers import me_out
+from app.serializers import as_utc, me_out
+from app.session_service import active_sessions, describe_device, is_alive, open_session, revoke
 from app.settings_service import get_settings
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
-def _token_response(user: User) -> TokenOut:
-    return TokenOut(access_token=create_access_token(user.id), user=me_out(user))
+def _token_response(user: User, session_id: int) -> TokenOut:
+    return TokenOut(access_token=create_access_token(user.id, session_id), user=me_out(user))
 
 
 def _client_info(request: Request) -> tuple[str | None, str]:
@@ -113,7 +115,8 @@ def register(
             status="pending",
             message="Đăng ký thành công. Tài khoản sẽ được kích hoạt sau khi quản trị viên phê duyệt.",
         )
-    token = _token_response(user)
+    session = open_session(db, user.id, *_client_info(request))
+    token = _token_response(user, session.id)
     return RegisterOut(
         status="active",
         message="Đăng ký thành công.",
@@ -157,7 +160,8 @@ def login(payload: LoginIn, request: Request, db: Session = Depends(get_db)):
 
     login_limiter.reset(key)
     _log_login(db, key, user.id, True, None, request)
-    return _token_response(user)
+    session = open_session(db, user.id, *_client_info(request))
+    return _token_response(user, session.id)
 
 
 @router.get("/me", response_model=UserMeOut)
@@ -185,10 +189,57 @@ def my_login_logs(
 def change_password(
     payload: ChangePasswordIn,
     user: User = Depends(get_current_user),
+    current: UserSession = Depends(get_current_session),
     db: Session = Depends(get_db),
 ):
     if not verify_password(payload.current_password, user.password_hash):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Mật khẩu hiện tại không đúng")
     user.password_hash = hash_password(payload.new_password)
+    for other in active_sessions(db, user.id):
+        if other.id != current.id:
+            revoke(other, "password")
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/sessions", response_model=list[DeviceSessionOut])
+def my_sessions(
+    user: User = Depends(get_current_user),
+    current: UserSession = Depends(get_current_session),
+    db: Session = Depends(get_db),
+):
+    return [
+        DeviceSessionOut(
+            id=row.id,
+            device=describe_device(row.user_agent),
+            ip_address=row.ip_address,
+            created_at=as_utc(row.created_at),
+            last_seen_at=as_utc(row.last_seen_at),
+            current=row.id == current.id,
+        )
+        for row in active_sessions(db, user.id)
+    ]
+
+
+@router.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+def revoke_my_session(
+    session_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    row = db.get(UserSession, session_id)
+    if row is None or row.user_id != user.id or not is_alive(row):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Không tìm thấy thiết bị đăng nhập")
+    revoke(row, "user")
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+def logout(
+    current: UserSession = Depends(get_current_session),
+    db: Session = Depends(get_db),
+):
+    revoke(current, "user")
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

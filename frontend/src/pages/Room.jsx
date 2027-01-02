@@ -62,6 +62,8 @@ export default function Room() {
   const [ended, setEnded] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [options, setOptions] = useState(null);
+  const [conflict, setConflict] = useState("");
+  const [takeoverBusy, setTakeoverBusy] = useState(false);
 
   useEffect(() => {
     api("/auth/options")
@@ -75,6 +77,7 @@ export default function Room() {
     setError("");
     setEnded("");
     setGate(null);
+    setConflict("");
     api(`/meetings/${code}/join`, { method: "POST" })
       .then((data) => {
         if (!cancelled) setJoin(data);
@@ -82,6 +85,7 @@ export default function Room() {
       .catch((err) => {
         if (cancelled) return;
         if (err.status === 403) setGate({ requestId: null, message: err.message });
+        else if (err.status === 409) setConflict(err.message);
         else setError(err.message);
       });
     return () => {
@@ -106,6 +110,20 @@ export default function Room() {
     }
   }
 
+  async function takeOver() {
+    setTakeoverBusy(true);
+    try {
+      const data = await api(`/meetings/${code}/join?force=true`, { method: "POST" });
+      setConflict("");
+      setJoin(data);
+    } catch (err) {
+      setConflict("");
+      setError(err.message);
+    } finally {
+      setTakeoverBusy(false);
+    }
+  }
+
   if (error) {
     return (
       <div className="center">
@@ -120,6 +138,26 @@ export default function Room() {
       <div className="center">
         <div>{ended}</div>
         <button onClick={() => navigate("/")}>Về trang chủ</button>
+      </div>
+    );
+  }
+
+  if (conflict) {
+    return (
+      <div className="center gate">
+        <section className="card gate-card">
+          <h2>Tài khoản đang ở nơi khác</h2>
+          <p className="muted">{conflict}</p>
+          <p className="muted">Nếu tiếp tục, kết nối trên thiết bị kia sẽ bị đưa ra khỏi cuộc họp.</p>
+          <div className="row">
+            <button onClick={takeOver} disabled={takeoverBusy}>
+              {takeoverBusy ? "Đang vào..." : "Đưa thiết bị kia ra và vào"}
+            </button>
+            <button className="ghost" onClick={() => navigate("/")}>
+              Hủy
+            </button>
+          </div>
+        </section>
       </div>
     );
   }
@@ -166,7 +204,9 @@ export default function Room() {
         audio
         options={ROOM_OPTIONS}
         onDisconnected={(reason) => {
-          notifyLeft(join.meeting.code);
+          if (reason !== DisconnectReason.PARTICIPANT_REMOVED && reason !== DisconnectReason.DUPLICATE_IDENTITY) {
+            notifyLeft(join.meeting.code);
+          }
           setEnded(describeDisconnect(reason));
         }}
         className="room-inner"

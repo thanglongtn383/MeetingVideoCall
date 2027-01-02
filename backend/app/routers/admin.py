@@ -25,6 +25,7 @@ from app.schemas import (
 from app.recording_service import purge_expired_recordings
 from app.security import hash_password
 from app.serializers import admin_user_out
+from app.session_service import active_sessions, revoke
 from app.settings_service import get_settings, update_settings
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -139,6 +140,15 @@ def reject_user(user_id: int, admin: User = Depends(get_admin_user), db: Session
     db.commit()
     db.refresh(user)
     return admin_user_out(user)
+
+
+@router.post("/users/{user_id}/revoke-sessions", status_code=status.HTTP_204_NO_CONTENT)
+def revoke_user_sessions(user_id: int, admin: User = Depends(get_admin_user), db: Session = Depends(get_db)):
+    user = _load_user(db, user_id)
+    for row in active_sessions(db, user.id):
+        revoke(row, "admin")
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/settings", response_model=SettingsOut)

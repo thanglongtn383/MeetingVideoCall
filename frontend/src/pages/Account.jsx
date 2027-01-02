@@ -20,6 +20,42 @@ export default function Account() {
       .catch((err) => setLogsError(err.message));
   }, []);
 
+  const [sessions, setSessions] = useState([]);
+  const [sessionsError, setSessionsError] = useState("");
+
+  function loadSessions() {
+    api("/auth/sessions")
+      .then(setSessions)
+      .catch((err) => setSessionsError(err.message));
+  }
+
+  useEffect(() => {
+    loadSessions();
+  }, []);
+
+  async function signOutDevice(id) {
+    setSessionsError("");
+    try {
+      await api(`/auth/sessions/${id}`, { method: "DELETE" });
+    } catch (err) {
+      setSessionsError(err.message);
+    }
+    loadSessions();
+  }
+
+  async function signOutOthers() {
+    if (!window.confirm("Đăng xuất tất cả thiết bị khác?")) return;
+    setSessionsError("");
+    for (const row of sessions.filter((s) => !s.current)) {
+      try {
+        await api(`/auth/sessions/${row.id}`, { method: "DELETE" });
+      } catch (err) {
+        setSessionsError(err.message);
+      }
+    }
+    loadSessions();
+  }
+
   function update(e) {
     setForm({ ...form, [e.target.name]: e.target.value });
   }
@@ -80,6 +116,53 @@ export default function Account() {
           </button>
         </div>
       </form>
+
+      <div className="card">
+        <h2>Thiết bị đăng nhập</h2>
+        <p className="muted">
+          Các thiết bị đang dùng tài khoản này. Khi vượt quá số thiết bị cho phép, thiết bị đăng nhập lâu nhất sẽ tự động bị đăng xuất.
+        </p>
+        {sessionsError && <div className="error">{sessionsError}</div>}
+        <div className="table-scroll">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Thiết bị</th>
+                <th>Địa chỉ IP</th>
+                <th>Đăng nhập lúc</th>
+                <th>Hoạt động gần nhất</th>
+                <th>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sessions.map((s) => (
+                <tr key={s.id}>
+                  <td data-label="Thiết bị">
+                    {s.device} {s.current && <span className="badge ok">Thiết bị này</span>}
+                  </td>
+                  <td data-label="Địa chỉ IP">{s.ip_address || "—"}</td>
+                  <td data-label="Đăng nhập lúc">{formatDateTime(s.created_at)}</td>
+                  <td data-label="Hoạt động gần nhất">{formatDateTime(s.last_seen_at)}</td>
+                  <td data-label="Thao tác">
+                    {!s.current && (
+                      <button className="small ghost" onClick={() => signOutDevice(s.id)}>
+                        Đăng xuất
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {sessions.some((s) => !s.current) && (
+          <div className="row">
+            <button className="ghost" onClick={signOutOthers}>
+              Đăng xuất tất cả thiết bị khác
+            </button>
+          </div>
+        )}
+      </div>
 
       <div className="card">
         <h2>Nhật ký đăng nhập của bạn</h2>

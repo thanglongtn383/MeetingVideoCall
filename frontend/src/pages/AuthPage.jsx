@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { Film, ShieldCheck, Users, Video } from "lucide-react";
 import { useAuth } from "../lib/auth.jsx";
-import { api } from "../lib/api.js";
+import { api, clearFlashMessage, peekFlashMessage } from "../lib/api.js";
 import { unitOptions } from "../lib/org.js";
 
 function AuthShell({ companyName, title, children }) {
@@ -61,6 +61,11 @@ export default function AuthPage({ mode }) {
   const [options, setOptions] = useState({ allow_self_register: true, company_name: "MeetHub" });
   const [units, setUnits] = useState([]);
   const [pendingMessage, setPendingMessage] = useState("");
+  const [sessionNotice] = useState(() => peekFlashMessage());
+
+  useEffect(() => {
+    clearFlashMessage();
+  }, []);
 
   useEffect(() => {
     api("/auth/options")
@@ -168,6 +173,7 @@ export default function AuthPage({ mode }) {
             autoComplete={isRegister ? "new-password" : "current-password"}
           />
         </label>
+        {sessionNotice && <div className="error">{sessionNotice}</div>}
         {error && <div className="error">{error}</div>}
         <button type="submit" className="auth-submit" disabled={busy}>
           {busy ? "Đang xử lý..." : isRegister ? "Đăng ký" : "Đăng nhập"}

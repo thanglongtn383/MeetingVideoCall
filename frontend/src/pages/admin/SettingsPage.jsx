@@ -41,6 +41,7 @@ export default function SettingsPage() {
           require_registration_approval: form.require_registration_approval,
           login_max_failures: Number(form.login_max_failures),
           login_lock_minutes: Number(form.login_lock_minutes),
+          max_devices: Number(form.max_devices),
           recording_enabled: form.recording_enabled,
           recording_retention_days: Number(form.recording_retention_days),
         },
@@ -110,6 +111,20 @@ export default function SettingsPage() {
           onChange={(e) => update("login_lock_minutes", e.target.value)}
           required
         />
+      </label>
+      <label>
+        Số thiết bị đăng nhập tối đa cùng lúc mỗi tài khoản
+        <input
+          type="number"
+          min={0}
+          max={20}
+          value={form.max_devices}
+          onChange={(e) => update("max_devices", e.target.value)}
+          required
+        />
+        <span className="muted">
+          Nhập 0 để không giới hạn. Khi vượt quá, thiết bị đăng nhập lâu nhất sẽ bị đăng xuất. Thay đổi này áp dụng từ lần đăng nhập tiếp theo.
+        </span>
       </label>
 
       <h2>Ghi hình</h2>

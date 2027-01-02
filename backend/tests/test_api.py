@@ -127,7 +127,7 @@ def test_join_gives_unique_identity_each_time(client, make_user):
     meeting = create_meeting(client, alice, "Họp nhanh")
 
     first = client.post(f"/api/meetings/{meeting['code']}/join", headers=alice["headers"]).json()
-    second = client.post(f"/api/meetings/{meeting['code']}/join", headers=alice["headers"]).json()
+    second = client.post(f"/api/meetings/{meeting['code']}/join?force=true", headers=alice["headers"]).json()
 
     first_identity = jwt.decode(first["token"], options={"verify_signature": False})["sub"]
     second_identity = jwt.decode(second["token"], options={"verify_signature": False})["sub"]

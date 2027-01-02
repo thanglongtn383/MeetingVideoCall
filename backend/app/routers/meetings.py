@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from app.config import settings
 from app.database import get_db
 from app.deps import get_current_user
-from app.livekit_service import build_join_token, delete_room, remove_participant
+from app.livekit_service import build_join_token, delete_room, disconnect_user, remove_participant, user_is_connected
 from app.models import (
     ChatMessage,
     JoinRequest,
@@ -191,29 +191,63 @@ def request_access(
     return AccessCheckOut(status="pending", request_id=request.id, meeting_code=meeting.code)
 
 
+async def _live_participations(db: Session, user_id: int, now: datetime) -> list[tuple[MeetingParticipant, Meeting]]:
+    rows = db.execute(
+        select(MeetingParticipant, Meeting)
+        .join(Meeting, Meeting.id == MeetingParticipant.meeting_id)
+        .where(MeetingParticipant.user_id == user_id, MeetingParticipant.left_at.is_(None))
+    ).all()
+    cache: dict = {}
+    live = []
+    for row, other in rows:
+        if other.is_active and await user_is_connected(other.code, user_id, cache):
+            live.append((row, other))
+        else:
+            row.left_at = now
+    db.commit()
+    return live
+
+
 @router.post("/{code}/join", response_model=MeetingJoinOut)
-def join_meeting(code: str, me: User = Depends(get_current_user), db: Session = Depends(get_db)):
+async def join_meeting(
+    code: str,
+    force: bool = Query(False),
+    me: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     meeting = get_meeting_or_404(db, code)
     if not meeting.is_active:
         raise HTTPException(status.HTTP_410_GONE, "Cuộc họp đã kết thúc")
     if not can_access(db, meeting, me):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Bạn không được mời vào cuộc họp này")
     is_host = meeting.host_id == me.id
+    now = datetime.now(timezone.utc)
+
+    live = await _live_participations(db, me.id, now)
+    if live and not force:
+        if any(other.id == meeting.id for _, other in live):
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "Tài khoản của bạn đang tham gia cuộc họp này trên thiết bị khác. Đưa thiết bị đó ra và vào tại đây?",
+            )
+        title = live[0][1].title
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f'Tài khoản của bạn đang tham gia cuộc họp "{title}" trên thiết bị khác. Rời cuộc họp đó và vào tại đây?',
+        )
+    if force:
+        for row, other in live:
+            await disconnect_user(other.code, me.id)
+            row.left_at = now
+        await disconnect_user(meeting.code, me.id)
+        db.commit()
 
     if meeting.started_at is None:
-        meeting.started_at = datetime.now(timezone.utc)
+        meeting.started_at = now
         db.commit()
 
-    open_row = db.scalar(
-        select(MeetingParticipant.id).where(
-            MeetingParticipant.meeting_id == meeting.id,
-            MeetingParticipant.user_id == me.id,
-            MeetingParticipant.left_at.is_(None),
-        )
-    )
-    if open_row is None:
-        db.add(MeetingParticipant(meeting_id=meeting.id, user_id=me.id))
-        db.commit()
+    db.add(MeetingParticipant(meeting_id=meeting.id, user_id=me.id, joined_at=now))
+    db.commit()
 
     token = build_join_token(
         identity=f"{me.id}-{secrets.token_hex(4)}",
@@ -318,4 +352,8 @@ async def remove_meeting_participant(
         await remove_participant(meeting.code, identity)
     except Exception:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Không thể đưa người tham gia ra khỏi phòng")
+    user_part = identity.split("-", 1)[0]
+    if user_part.isdigit():
+        _close_open_participations(db, meeting, int(user_part), datetime.now(timezone.utc))
+        db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

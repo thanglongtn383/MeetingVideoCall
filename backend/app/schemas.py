@@ -288,6 +288,7 @@ class SettingsOut(BaseModel):
     login_lock_minutes: int
     recording_enabled: bool
     recording_retention_days: int
+    max_devices: int
 
 
 class SettingsIn(BaseModel):
@@ -298,6 +299,16 @@ class SettingsIn(BaseModel):
     login_lock_minutes: int | None = Field(default=None, ge=1, le=1440)
     recording_enabled: bool | None = None
     recording_retention_days: int | None = Field(default=None, ge=0, le=3650)
+    max_devices: int | None = Field(default=None, ge=0, le=20)
+
+
+class DeviceSessionOut(BaseModel):
+    id: int
+    device: str
+    ip_address: str | None
+    created_at: datetime
+    last_seen_at: datetime
+    current: bool
 
 
 class LoginLogOut(BaseModel):

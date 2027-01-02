@@ -42,3 +42,42 @@ async def delete_room(room: str) -> None:
 async def remove_participant(room: str, identity: str) -> None:
     async with _client() as lkapi:
         await lkapi.room.remove_participant(api.RoomParticipantIdentity(room=room, identity=identity))
+
+
+async def list_identities(room: str) -> set[str] | None:
+    try:
+        async with _client() as lkapi:
+            response = await lkapi.room.list_participants(api.ListParticipantsRequest(room=room))
+        return {participant.identity for participant in response.participants}
+    except Exception:
+        logger.exception("Không lấy được danh sách người tham gia phòng LiveKit %s", room)
+        return None
+
+
+def user_identity_prefix(user_id: int) -> str:
+    return f"{user_id}-"
+
+
+async def user_is_connected(room: str, user_id: int, cache: dict[str, set[str] | None] | None = None) -> bool:
+    if cache is None:
+        cache = {}
+    if room not in cache:
+        cache[room] = await list_identities(room)
+    identities = cache[room]
+    if identities is None:
+        return True
+    prefix = user_identity_prefix(user_id)
+    return any(identity.startswith(prefix) for identity in identities)
+
+
+async def disconnect_user(room: str, user_id: int) -> None:
+    identities = await list_identities(room)
+    if not identities:
+        return
+    prefix = user_identity_prefix(user_id)
+    for identity in identities:
+        if identity.startswith(prefix):
+            try:
+                await remove_participant(room, identity)
+            except Exception:
+                logger.exception("Không đưa được %s ra khỏi phòng %s", identity, room)

@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
 from app.deps import get_current_user
-from app.models import Recording, User
+from app.livekit_service import user_is_connected
+from app.models import Meeting, Recording, User
 from app.recording_service import file_path
 from app.routers.meetings import can_access, get_meeting_or_404
 from app.schemas import (
@@ -50,7 +51,7 @@ def _create(db: Session, recording: Recording) -> Recording:
 
 
 @router.post("/meetings/{code}/recordings", response_model=RecordingStartOut, status_code=status.HTTP_201_CREATED)
-def start_recording(
+async def start_recording(
     code: str,
     me: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -61,15 +62,26 @@ def start_recording(
     _ensure_enabled(db)
     if not meeting.is_active:
         raise HTTPException(status.HTTP_410_GONE, "Cuộc họp đã kết thúc")
-    running = db.scalar(
-        select(Recording.id).where(
-            Recording.meeting_id == meeting.id,
+    running_rows = db.execute(
+        select(Recording, Meeting)
+        .join(Meeting, Meeting.id == Recording.meeting_id)
+        .where(
             Recording.started_by == me.id,
+            Recording.kind == MEETING_KIND,
             Recording.status == "recording",
         )
-    )
-    if running is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Bạn đang ghi hình cuộc họp này")
+    ).all()
+    cache: dict = {}
+    for row, other in running_rows:
+        if other.is_active and await user_is_connected(other.code, me.id, cache):
+            if other.id == meeting.id:
+                raise HTTPException(status.HTTP_409_CONFLICT, "Bạn đang ghi hình cuộc họp này trên thiết bị khác")
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "Bạn đang ghi hình một cuộc họp khác trên thiết bị khác. Hãy dừng ghi hình đó trước.",
+            )
+        row.status = "interrupted"
+    db.commit()
 
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     recording = _create(

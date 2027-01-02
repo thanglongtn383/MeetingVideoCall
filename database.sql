@@ -253,6 +253,25 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_friendships_addressee
     CREATE INDEX ix_friendships_addressee_id ON dbo.friendships (addressee_id);
 GO
 
+IF OBJECT_ID(N'dbo.user_sessions', N'U') IS NULL
+CREATE TABLE dbo.user_sessions (
+    id INT IDENTITY(1,1) NOT NULL,
+    user_id INT NOT NULL,
+    ip_address VARCHAR(64) NULL,
+    user_agent NVARCHAR(300) NULL,
+    created_at DATETIMEOFFSET NOT NULL CONSTRAINT df_user_sessions_created_at DEFAULT (SYSDATETIMEOFFSET()),
+    last_seen_at DATETIMEOFFSET NOT NULL CONSTRAINT df_user_sessions_last_seen_at DEFAULT (SYSDATETIMEOFFSET()),
+    revoked_at DATETIMEOFFSET NULL,
+    revoke_reason VARCHAR(20) NULL,
+    CONSTRAINT pk_user_sessions PRIMARY KEY (id),
+    CONSTRAINT fk_user_sessions_user FOREIGN KEY (user_id) REFERENCES dbo.users (id) ON DELETE CASCADE
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_user_sessions_user_id' AND object_id = OBJECT_ID(N'dbo.user_sessions'))
+    CREATE INDEX ix_user_sessions_user_id ON dbo.user_sessions (user_id);
+GO
+
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_meetings_host_id' AND object_id = OBJECT_ID(N'dbo.meetings'))
     CREATE INDEX ix_meetings_host_id ON dbo.meetings (host_id);
 GO

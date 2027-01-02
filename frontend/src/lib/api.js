@@ -23,6 +23,30 @@ function authHeaders(extra = {}) {
   return headers;
 }
 
+const FLASH_KEY = "meethub_flash";
+
+export function peekFlashMessage() {
+  try {
+    return sessionStorage.getItem(FLASH_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function clearFlashMessage() {
+  try {
+    sessionStorage.removeItem(FLASH_KEY);
+  } catch {}
+}
+
+function endSession(message) {
+  setToken(null);
+  try {
+    sessionStorage.setItem(FLASH_KEY, message);
+  } catch {}
+  window.location.replace("/login");
+}
+
 export async function api(path, { method = "GET", body } = {}) {
   const res = await fetch(`/api${path}`, {
     method,
@@ -34,7 +58,11 @@ export async function api(path, { method = "GET", body } = {}) {
 
   const data = await res.json().catch(() => null);
   if (!res.ok) {
-    throw new ApiError(errorMessage(res.status, data), res.status);
+    const message = errorMessage(res.status, data);
+    if (res.status === 401 && getToken() && !path.startsWith("/auth/login")) {
+      endSession(message);
+    }
+    throw new ApiError(message, res.status);
   }
   return data;
 }
